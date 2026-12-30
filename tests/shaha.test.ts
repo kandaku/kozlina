@@ -1,0 +1,159 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { apply, initial, view, finish, InvalidMove } from "../src/game/kozel";
+import { Card, deck, rules, shaha, suit } from "../src/game/rules";
+import { covers } from "../src/game/shaha";
+import { decide } from "../src/game/bot";
+import { config } from "../src/game/core";
+
+const opts = shaha.shaha!;
+function start() {
+  const s = initial(
+    [0, 1].map((seat) => ({
+      seat,
+      id: String(seat),
+      team: null,
+      nickname: "Игрок " + seat,
+    })),
+    shaha,
+  );
+  s.turn = 0;
+  return s;
+}
+test("Шаха — 4+4, открытая карта среди 28 и 120 очков", () => {
+  const s = start();
+  assert.equal(s.stock.length, 28);
+  assert(s.stock.includes(s.shown!));
+  assert.equal(s.trump, suit(s.shown!));
+  assert.deepEqual(
+    s.hands.map((h) => h.length),
+    [4, 4],
+  );
+  assert.deepEqual([...s.hands.flat(), ...s.stock].sort(), deck(36).sort());
+  assert(rules.safeParse(shaha).success);
+  assert(
+    !config.safeParse({
+      rulesetId: "kozel",
+      rulesetVersion: 1,
+      gameMode: "TEAM_2V2",
+      settings: { rules: shaha },
+    }).success,
+  );
+});
+test("Три бубны и шаха против четырёх карт, добор с победителя", () => {
+  const s = start();
+  s.hands = [
+    ["7♦", "8♦", "9♦", "6♠"],
+    ["Т♦", "10♦", "Д♦", "К♦"],
+  ];
+  const top = s.stock.slice(0, 8);
+  const play = (id: string, cards: Card[]) =>
+    apply(s, shaha, id, { type: "bundle", cards });
+  assert.throws(() => play("0", ["7♦", "7♦"]), InvalidMove);
+  play("0", [...s.hands[0]]);
+  assert.throws(() => play("1", ["К♦"]), InvalidMove);
+  play("1", [...s.hands[1]]);
+  assert.equal(s.last!.plays.length, 8);
+  assert.equal(s.last!.winner, 0);
+  assert.equal(s.turn, 0);
+  assert.equal(s.stock.length, 20);
+  assert.deepEqual(s.points, [28, 0]);
+  assert.deepEqual(
+    s.hands[0],
+    top.filter((_, i) => !(i % 2)),
+  );
+});
+test("Сопоставление без привязки к порядку, козыри и шаха в ответе", () => {
+  const lead: Card[] = ["9♦", "7♦", "К♦"];
+  const wins = (a: Card[], opt = opts, hand = a) =>
+    covers(lead, a, hand, "♣", opt);
+  assert(wins(["Т♦", "8♦", "В♦"]));
+  assert(!wins(["Т♦", "8♦", "6♦"]));
+  assert(wins(["8♦", "В♦", "6♣"]));
+  assert(!wins(["8♦", "В♦", "6♣"], { ...opts, fill: false }));
+  assert(!wins(["8♦", "В♦", "6♣"], opts, ["8♦", "В♦", "6♣", "6♦"]));
+  assert(wins(["8♣", "В♣", "6♣"], { ...opts, fill: false }));
+  assert(wins(["6♠", "6♥", "7♥"]));
+  assert(!wins(["6♠", "6♥", "7♥"], { ...opts, sweep: false }));
+  assert(wins(["6♠", "8♦", "В♦"], { ...opts, sweep: false }));
+});
+test("Перехват до и после захода, возврат карт, запрет смешанных мастей", () => {
+  const s = start();
+  s.trump = "♥";
+  s.hands = [
+    ["Т♦", "К♦", "7♣", "8♣"],
+    ["6♠", "В♥", "8♥", "9♥"],
+  ];
+  const intercept = {
+    type: "bundle" as const,
+    cards: [...s.hands[1]],
+    intercept: true,
+  };
+  const copy = structuredClone(s);
+  apply(copy, shaha, "1", intercept);
+  assert.equal(copy.trick.length, 4);
+  assert.throws(
+    () => apply(s, shaha, "0", { type: "bundle", cards: ["Т♦", "7♣"] }),
+    InvalidMove,
+  );
+  apply(s, shaha, "0", { type: "bundle", cards: ["Т♦", "К♦"] });
+  assert.throws(() => apply(s, shaha, "1", intercept), InvalidMove);
+  apply(s, { ...shaha, shaha: { ...opts, takeover: true } }, "1", intercept);
+  assert.equal(s.hands[0].length, 4);
+  assert.equal(s.trick.length, 4);
+  assert.deepEqual(s.played, intercept.cards);
+});
+test("Штраф за ноль даже со взятками, пороги, 60:60 и конец на 12", () => {
+  for (const [low, award] of [
+    [0, 6],
+    [1, 4],
+    [30, 4],
+    [31, 2],
+    [59, 2],
+    [60, 0],
+  ]) {
+    const s = start();
+    s.points = [low, 120 - low];
+    s.tricks = [2, 5];
+    finish(s, shaha);
+    assert.deepEqual(s.score, [award, 0]);
+  }
+  const s = start();
+  s.score = [8, 0];
+  s.points = [60, 60];
+  finish(s, shaha);
+  assert(s.double);
+  s.points = [0, 120];
+  finish(s, shaha);
+  assert.deepEqual(s.score, [12, 0]);
+  assert.equal(s.phase, "over");
+  assert.deepEqual(s.winners, [1]);
+});
+test("Дуэли ботов со всеми сочетаниями правил, без потери карт", () => {
+  for (let flags = 0; flags < 8; flags++) {
+    const r = {
+      ...shaha,
+      shaha: {
+        sweep: !!(flags & 1),
+        fill: !!(flags & 2),
+        takeover: !!(flags & 4),
+      },
+    };
+    const s = start();
+    while (s.phase !== "over") {
+      assert(s.step < 3000);
+      if (s.phase === "round") {
+        assert.equal(s.points[0] + s.points[1], 120);
+        apply(s, r, "0", { type: "next" });
+        continue;
+      }
+      const actor = String(s.turn);
+      const g = view(s, r, actor);
+      apply(s, r, actor, decide(g, r, s.sides, s.played!));
+      const all = [...s.stock, ...s.played!, ...s.hands.flat()];
+      assert.equal(all.length, 36);
+      assert.equal(new Set(all).size, 36);
+    }
+    assert.equal(s.points[0] + s.points[1], 120);
+  }
+});

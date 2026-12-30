@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { covers, fourTrumps, sameSuit } from "./shaha";
 import type { Motion } from "./timing";
 import { z } from "zod";
 import type { Participant } from "./core";
@@ -15,6 +16,11 @@ import {
 } from "./rules";
 
 export const move = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("bundle"),
+    cards: z.array(card).min(1).max(4),
+    intercept: z.boolean().optional(),
+  }),
   z.strictObject({ type: z.literal("play"), card }),
   z.strictObject({ type: z.literal("choose"), trump: z.enum(suits) }),
   z.strictObject({ type: z.literal("next") }),
@@ -29,6 +35,8 @@ type Result = {
   draw: boolean;
 };
 type State = {
+  intercepted?: boolean;
+  drawnCount?: number;
   motion?: Motion | null;
   played?: Card[];
   autoSeat?: number | null;
@@ -57,6 +65,8 @@ function next(s: State, seat: number, r: Rules) {
   return (seat + (r.clockwise ? -1 : 1) + n) % n;
 }
 function deal(s: State, r: Rules) {
+  s.intercepted = false;
+  s.drawnCount = 0;
   s.played = [];
   s.autoSeat = null;
   const n = s.ids.length;
@@ -101,6 +111,11 @@ function deal(s: State, r: Rules) {
     seat = next(s, seat, r);
   }
   s.stock = cards;
+  if (r.shaha) {
+    if (n !== 2) throw new InvalidMove("Шаха доступна только в дуэли");
+    s.shown = cards[randomInt(cards.length)];
+    s.trump = suit(s.shown);
+  }
   s.points = s.score.map(() => 0);
   s.tricks = s.score.map(() => 0);
   s.trick = [];
@@ -148,6 +163,7 @@ export function legal(
   seat: number,
 ) {
   if (s.phase !== "play" || seat !== s.turn) return [];
+  if (r.shaha) return s.hands[seat];
   const group = (c: Card) => comparable(r, c, s.trump).group;
   const hand = s.hands[seat];
   const trump = (c: Card) => group(c) === "trump";
@@ -168,7 +184,7 @@ export function legal(
   }
   return allowed;
 }
-function finish(s: State, r: Rules) {
+export function finish(s: State, r: Rules) {
   const max = Math.max(...s.points);
   const draw = s.points.filter((v) => v === max).length > 1;
   const bonus = (value: number, tricks: number) =>
@@ -177,6 +193,16 @@ function finish(s: State, r: Rules) {
   const awards = s.points.map((value, i) => {
     if (r.scoring === "raw") return value;
     if (draw) return 0;
+    if (r.shaha)
+      return value >= 61
+        ? 0
+        : s.double
+          ? 4
+          : value === 0
+            ? 6
+            : value <= 30
+              ? 4
+              : 2;
     if (r.scoring === "penalty")
       return value === max ? 0 : bonus(value, s.tricks[i]);
     return value !== max
@@ -202,6 +228,57 @@ function finish(s: State, r: Rules) {
   }
 }
 export class InvalidMove extends Error {}
+export function canIntercept(s: State, r: Rules, seat: number) {
+  return (
+    !!r.shaha &&
+    s.phase === "play" &&
+    !s.intercepted &&
+    fourTrumps(s.hands[seat], s.trump) &&
+    (s.trick.length ? r.shaha.takeover && seat === s.turn : seat !== s.turn)
+  );
+}
+function bundle(
+  s: State,
+  r: Rules,
+  seat: number,
+  cards: Card[],
+  intercept: boolean,
+) {
+  const hand = s.hands[seat];
+  if (
+    s.phase !== "play" ||
+    !r.shaha ||
+    !cards.length ||
+    cards.length > 4 ||
+    new Set(cards).size !== cards.length ||
+    !cards.every((c) => hand.includes(c))
+  )
+    throw new InvalidMove("Проверьте выбранные карты");
+  if (intercept) {
+    if (cards.length !== 4 || !canIntercept(s, r, seat))
+      throw new InvalidMove("Сейчас нельзя перехватить ход");
+    for (const p of s.trick) s.hands[p.seat].push(p.card);
+    if (s.trick.length) s.played?.splice(-s.trick.length);
+    s.trick = [];
+    s.intercepted = true;
+  } else if (seat !== s.turn)
+    throw new InvalidMove("Сейчас ход другого игрока");
+  const lead = s.trick.map((p) => p.card);
+  if (lead.length ? lead.length !== cards.length : !sameSuit(cards))
+    throw new InvalidMove(
+      lead.length
+        ? "Ответьте тем же количеством карт"
+        : "В заходе можно сочетать только одну масть и шаху",
+    );
+  const takes = covers(lead, cards, hand, s.trump, r.shaha);
+  s.hands[seat] = hand.filter((c) => !cards.includes(c));
+  s.trick.push(...cards.map((card) => ({ card, seat })));
+  (s.played ??= []).push(...cards);
+  s.step++;
+  s.turn = 1 - seat;
+  if (!lead.length) return s;
+  return resolveTrick(s, r, takes ? seat : 1 - seat);
+}
 export function apply(s: State, r: Rules, id: string, action: Move) {
   const seat = s.ids.indexOf(id);
   if (seat < 0) throw new InvalidMove("Вы не участвуете в партии");
@@ -210,6 +287,10 @@ export function apply(s: State, r: Rules, id: string, action: Move) {
     s.step++;
     return deal(s, r);
   }
+  if (action.type === "bundle")
+    return bundle(s, r, seat, action.cards, !!action.intercept);
+  if (r.shaha && action.type === "play")
+    return bundle(s, r, seat, [action.card], false);
   if (seat !== s.turn) throw new InvalidMove("Сейчас ход другого игрока");
   if (action.type === "choose") {
     if (s.phase !== "choose") throw new InvalidMove("Козырь уже определён");
@@ -226,9 +307,14 @@ export function apply(s: State, r: Rules, id: string, action: Move) {
   s.trick.push({ seat, card: action.card });
   s.turn = next(s, seat, r);
   if (s.trick.length < s.ids.length) return s;
-  const winner = best(s, r).seat;
+  return resolveTrick(s, r, best(s, r).seat);
+}
+function resolveTrick(s: State, r: Rules, winner: number) {
+  s.intercepted = false;
   s.turn = winner;
-  if (s.stock.length) {
+  s.drawnCount = 0;
+  while (s.stock.length && s.hands[winner].length < r.hand) {
+    s.drawnCount++;
     let who = winner;
     for (let i = 0; i < s.ids.length; i++) {
       s.hands[who].push(s.stock.shift()!);
@@ -281,7 +367,9 @@ export function view(s: State, r: Rules, id: string) {
     double,
     seat,
     motion: s.motion ?? null,
-    drawn: s.motion?.draw ? s.hands[seat].at(-1) : undefined,
+    drawn: s.motion?.draw ? s.hands[seat].slice(-(s.drawnCount ?? 1)) : [],
+    canIntercept: canIntercept(s, r, seat),
+    intercepted: !!s.intercepted,
     counts: s.hands.map((h) => h.length),
     autoSeat: s.autoSeat ?? null,
     stock: s.stock.length,

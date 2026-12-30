@@ -1,5 +1,6 @@
 import { best, legal, stronger, type Move, type View } from "./kozel";
 import { Card, Rules, Suit, comparable, deck, rank, suits } from "./rules";
+import { groups, covers, wild } from "./shaha";
 
 // Only public plays, team assignments and the acting player's own projection are available.
 export function decide(
@@ -15,6 +16,50 @@ export function decide(
       (group === "trump" ? 12 : 0) + (power > 10 ? 10 + power / 10 : power)
     );
   };
+  if (r.shaha) {
+    if (g.canIntercept)
+      return { type: "bundle", cards: g.hand, intercept: true };
+    const lead = g.trick.map((p) => p.card);
+    const choices = groups(g.hand, lead.length);
+    const unseen = deck(36).filter(
+      (c) => !played.includes(c) && !g.hand.includes(c),
+    );
+    const samples = lead.length
+      ? []
+      : Array.from({ length: 48 }, () => {
+          const pool = [...unseen];
+          return Array.from(
+            { length: g.counts[1 - g.seat] },
+            () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0],
+          );
+        });
+    const options = r.shaha;
+    function evaluate(cards: Card[]) {
+      const value = cards.reduce((sum, c) => sum + cost(c), 0);
+      const expense = cards.reduce((sum, c) => sum + strength(c, g.trump), 0);
+      if (lead.length)
+        return covers(lead, cards, g.hand, g.trump, options)
+          ? 100 + value - expense * 0.3
+          : -value - expense * 0.25;
+      const wins =
+        samples.filter(
+          (hand) =>
+            !groups(hand, cards.length).some((reply) =>
+              covers(cards, reply, hand, g.trump, options),
+            ),
+        ).length / samples.length;
+      return (
+        (wins * 2 - 1) * (value + cards.length * 3) -
+        expense * 0.13 -
+        (cards.includes(wild) && cards.length === 1 ? 6 : 0)
+      );
+    }
+    const scored = choices.map((cards) => ({ cards, score: evaluate(cards) }));
+    return {
+      type: "bundle",
+      cards: scored.reduce((a, b) => (a.score > b.score ? a : b)).cards,
+    };
+  }
   if (g.phase === "choose") {
     const value = (t: Suit) =>
       g.hand.reduce(

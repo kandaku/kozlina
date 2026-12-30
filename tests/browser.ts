@@ -45,7 +45,7 @@ async function smoke() {
       const touch = await b.context().newCDPSession(b);
       async function login(p: Page, path: string, name: string) {
         p.on("pageerror", console.error);
-        p.setDefaultTimeout(12000);
+        p.setDefaultTimeout(Number(process.env.BROWSER_TIMEOUT_MS) || 12000);
         await p.goto(url + path);
         await p.getByLabel("Ваш никнейм").fill(name);
         await click(p, "Продолжить");
@@ -59,6 +59,13 @@ async function smoke() {
       await a.getByRole("dialog").waitFor({ state: "hidden" });
       await click(a, "Создать лобби");
       await a.getByRole("dialog").getByText("1×1", { exact: true }).click();
+      assert.equal(
+        await a.getByLabel("Название варианта").inputValue(),
+        "Козёл с шахой",
+      );
+      await a
+        .getByLabel("Взять за основу")
+        .selectOption({ label: "Дама треф" });
       await a.getByLabel("Название варианта").fill("Дуэль клуба");
       await a.getByText("Счёт и победа", { exact: false }).click();
       await a.getByLabel("Как вести счёт").selectOption("raw");
@@ -189,11 +196,91 @@ async function smoke() {
       await b.getByLabel("Код комнаты").fill(code.toLowerCase());
       await click(b, "Присоединиться");
       await b.waitForURL("**/lobby/" + code);
+      await click(a, "Настройки игры");
+      await a
+        .getByLabel("Взять за основу")
+        .selectOption({ label: "Козёл с шахой" });
+      await click(a, "Сохранить");
+      await b.getByText(/Правила · Козёл с шахой/).waitFor();
+      await click(b, "Я готов");
+      await click(a, "Я готов");
+      await click(a, "Начать игру");
+      await b.waitForURL("**/game/*");
+      const waitStep = async (i: number) =>
+        Promise.all(
+          [a, b].map((p) =>
+            p
+              .locator('.match[data-step="' + i + '"]:not([data-motion])')
+              .waitFor(),
+          ),
+        );
+      let playedPair = false;
+      for (let i = 0; i < 28; i += 2) {
+        await waitStep(i);
+        const leader = (await a.locator(".bundle-controls").count()) ? a : b;
+        const defender = leader === a ? b : a;
+        const hand = leader.locator(".playingcard");
+        const names = await hand.evaluateAll((els) =>
+          els.map((el) => el.getAttribute("data-card")!),
+        );
+        const pair = names
+          .map((c) =>
+            names.filter(
+              (v) => v === "6♠" || c === "6♠" || v.at(-1) === c.at(-1),
+            ),
+          )
+          .find((group) => group.length > 1);
+        const cards = pair?.includes("6♠")
+          ? ["6♠", names.find((v) => v !== "6♠")!]
+          : (pair?.slice(0, 2) ?? [names[0]]);
+        for (const c of cards)
+          await leader.locator('[data-card="' + c + '"]').click();
+        assert.equal(
+          await leader.locator(".playingcard[aria-pressed=true]").count(),
+          cards.length,
+        );
+        await leader
+          .locator(".playingcard[aria-pressed=true]")
+          .first()
+          .dragTo(leader.locator(".arena"));
+        await waitStep(i + 1);
+        assert.equal(
+          await defender.locator(".trick .face").count(),
+          cards.length,
+        );
+        const reply = defender.locator(".playingcard");
+        await reply.first().click();
+        await reply.first().click();
+        assert.equal(await reply.first().getAttribute("aria-pressed"), "false");
+        for (let j = 0; j < cards.length; j++)
+          await reply.nth(j + 1).click();
+        await defender.locator(".bundle-controls .primary").click();
+        await defender.locator('[data-motion="collect"]').waitFor();
+        assert.equal(
+          await defender.locator(".trick .face").count(),
+          2 * cards.length,
+        );
+        if (cards.length > 1) {
+          console.log("Связка и ответ", cards.length);
+          await waitStep(i + 2);
+          for (const p of [a, b])
+            assert.equal(await p.locator(".playingcard").count(), 4);
+          playedPair = true;
+          break;
+        }
+      }
+      assert(playedPair);
+      await click(a, "Прервать партию");
+      await click(a, "Подтвердить");
+      await a.waitForURL("**/lobby/*");
       await click(a, "Закрыть комнату");
       await click(a, "Подтвердить");
       await b.waitForURL(url + "/");
       await click(b, "Создать лобби");
       await b.getByRole("dialog").getByText("1×1", { exact: true }).click();
+      await b
+        .getByLabel("Перехват четырьмя козырями", { exact: false })
+        .check();
       await b.getByLabel("Таймер хода").selectOption("5");
       await click(b, "Создать лобби");
       await click(b, "Добавить бота");

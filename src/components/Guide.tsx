@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { BookOpen, X } from "lucide-react";
-import { presets, rules, trumps, leads } from "../game/rules";
+import { shaha, rules, trumps, leads } from "../game/rules";
+import { ShahaText } from "./Variants";
 import { modes } from "../game/modes";
 import type { Room } from "../shared";
 
@@ -49,7 +50,37 @@ export default function Guide({ room }: { room: Room | null }) {
 }
 
 function Instructions({ room }: { room: Room | null }) {
-  const r = room ? rules.parse(room.settings.rules) : presets[0];
+  const r = room ? rules.parse(room.settings.rules) : shaha;
+  if (r.shaha)
+    return (
+      <article>
+        <small>
+          {room ? "За вашим столом" : "Основной вариант"} · {r.name} · 1×1
+        </small>
+        {room?.status === "PLAYING" && room.settings.turnTimeLimit && (
+          <p className="guide-warning">Таймер идёт, пока вы читаете.</p>
+        )}
+        <h3>Как играть вдвоём</h3>
+        <p>
+          Один игрок заходит, второй отвечает. Все сыгранные карты составляют
+          взятку. Нажмите на нужные карты, чтобы отметить их. Нажмите ещё раз,
+          чтобы снять выбор. Перетащите выбранные карты на стол или подтвердите
+          ход кнопкой.
+        </p>
+        <p>
+          От старшей карты к младшей — Т (11), 10 (10), К (4), Д (3), В (2), 9,
+          8, 7, 6 (по 0). Шаха выше любой карты.
+        </p>
+        <aside>
+          <b>Пример взятки</b>
+          <p>
+            На 7♦ и К♦ можно ответить 8♦ и Т♦. Если к заходу добавить 6♠, нужно
+            отдать три карты, и взятку заберёт ходивший.
+          </p>
+        </aside>
+        <ShahaText options={r.shaha} />
+      </article>
+    );
   const mode = room?.gameMode ?? "TEAM_2V2";
   const count = modes[mode].playerCount;
   const pairs = mode === "TEAM_2V2";

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { formats, modes, GameMode, team } from "../game/modes";
 import { rulesets } from "../game/core";
 import { Room, privacy, Options } from "../shared";
-import { rules, presets } from "../game/rules";
+import { rules, presets, shaha } from "../game/rules";
 import Variants from "./Variants";
 export function position(index: number, count: number) {
   const angle = (index * 2 * Math.PI) / count;
@@ -18,10 +18,14 @@ export default function Settings({
   room?: Room;
   save: (data: Options) => void;
 }) {
-  const [gameMode, choose] = useState<GameMode>(room?.gameMode ?? "TEAM_2V2");
+  const [gameMode, choose] = useState<GameMode>(room?.gameMode ?? "DUEL");
   const [kind, pick] = useState(room?.rulesetId ?? "kozel");
   const [variant, setVariant] = useState(() =>
-    room?.rulesetId === "kozel" ? rules.parse(room.settings.rules) : presets[0],
+    room?.rulesetId === "kozel"
+      ? rules.parse(room.settings.rules)
+      : room && room.gameMode !== "DUEL"
+        ? presets[0]
+        : shaha,
   );
   const [visibility, show] = useState<Options["visibility"]>(
     room?.visibility ?? "PUBLIC",
@@ -70,7 +74,16 @@ export default function Settings({
               className="mode"
               aria-pressed={gameMode === m}
               key={m}
-              onClick={() => choose(m)}
+              onClick={() => {
+                if (m !== "DUEL" && variant.shaha) setVariant(presets[0]);
+                if (
+                  m === "DUEL" &&
+                  gameMode !== "DUEL" &&
+                  variant === presets[0]
+                )
+                  setVariant(shaha);
+                choose(m);
+              }}
             >
               <span>
                 <strong>{modes[m].name}</strong>

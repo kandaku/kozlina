@@ -18,7 +18,7 @@ export default function CardMotion({
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const deal = game.motion?.kind === "deal";
-  const count = deal ? game.counts[game.seat] : game.motion?.draw ? 1 : 0;
+  const count = deal ? game.counts[game.seat] : game.drawn.length;
   const n = game.counts.length;
   useLayoutEffect(() => {
     const overlay = layer.current!;
@@ -58,7 +58,9 @@ export default function CardMotion({
         const stack =
           "translate(" +
           (table.x - from.x) +
-          "px, 0) rotate(" +
+          "px," +
+          (table.y - from.y) +
+          "px) rotate(" +
           (i - n / 2) * 6 +
           "deg) scale(.93)";
         const end =
@@ -93,7 +95,9 @@ export default function CardMotion({
         const face = mine
           ? deal
             ? cards[Math.floor(i / n)]
-            : Array.from(cards).find((el) => el.dataset.card === game.drawn)
+            : Array.from(cards).find(
+                (el) => el.dataset.card === game.drawn[Math.floor(i / n)],
+              )
           : null;
         const dest = face ? center(face) : seatCenter(seat);
         const dx = dest.x - source.x,

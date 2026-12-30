@@ -4,6 +4,7 @@ import {
   card,
   deck,
   presets,
+  shaha,
   trumps,
   leads,
   scores,
@@ -12,6 +13,13 @@ import {
 import { GameMode } from "../game/modes";
 
 export function Summary({ r, mode }: { r: Rules; mode: GameMode }) {
+  if (r.shaha)
+    return (
+      <details className="summary">
+        <summary>Правила · {r.name} · до 12 штрафов</summary>
+        <ShahaText options={r.shaha} />
+      </details>
+    );
   return (
     <details className="summary">
       <summary>
@@ -77,6 +85,54 @@ export function Summary({ r, mode }: { r: Rules; mode: GameMode }) {
         )}
       </p>
     </details>
+  );
+}
+export function ShahaText({
+  options,
+}: {
+  options: NonNullable<Rules["shaha"]>;
+}) {
+  return (
+    <>
+      <p>
+        36 карт, по 4 на руки без пересдач. Из 28 карт прикупа открывается
+        случайная карта и возвращается в прикуп. Её масть становится козырной на
+        этот кон.
+      </p>
+      <p>
+        Заходите одной или несколькими картами одной масти. Шаха (6♠) подходит к
+        любой масти. Заход с шахой невозможно побить.
+      </p>
+      <p>
+        В ответ выберите столько же карт. Для победы нужно перебить каждую карту
+        старшей той же масти.{" "}
+        {options.fill
+          ? "Если масти не хватает, используйте все её карты и дополните ответ козырями."
+          : "Козырять можно только при полном отсутствии масти."}{" "}
+        Порядок выбора не важен. Если не перебили всё, карты забирает ходивший.
+      </p>
+      <p>
+        {options.sweep
+          ? "Шаха в ответе забирает всю взятку."
+          : "Шаха в ответе бьёт одну карту. Остальные нужно перебить отдельно."}
+      </p>
+      <p>
+        Четырьмя козырями, включая комбинацию с шахой, можно зайти вне очереди{" "}
+        {options.takeover
+          ? "даже после захода соперника. Его карты возвращаются в руку. Повторного перехвата в этой взятке нет."
+          : "до того, как соперник выложил карты."}
+      </p>
+      <p>
+        Забравший взятку ходит следующим и первым добирает карту. Добирайте по
+        очереди до четырёх, пока есть прикуп.
+      </p>
+      <p>
+        В колоде 120 очков. Победа в коне — от 61. Проигравшему за 31–60 очков
+        пишут 2 штрафа, за 1–30 — 4, за 0 — 6. При 60:60 штрафа нет, следующий
+        решающий кон стоит ровно 4. Первый, кто набрал 12 штрафов или больше, —
+        козёл.
+      </p>
+    </>
   );
 }
 type Props = { r: Rules; set: (r: Rules) => void; mode: GameMode };
@@ -149,7 +205,9 @@ export default function Variants({ r, set, mode }: Props) {
     try {
       if (file.size > 8192) throw Error();
       const data = rules.parse(JSON.parse(await file.text()));
-      update(data);
+      if (data.shaha && mode !== "DUEL")
+        return tell("Для шахи выберите формат 1×1");
+      set(data);
       tell("Вариант открыт. Сохраните его для повторного использования.");
     } catch {
       tell(
@@ -213,18 +271,26 @@ export default function Variants({ r, set, mode }: Props) {
       </label>
     );
   }
-  const list = [...presets, ...saved];
+  const builtins = mode === "DUEL" ? [shaha, ...presets] : presets;
+  const list = [...builtins, ...saved];
   const cards = deck(r.size);
   return (
     <fieldset className="variants" disabled={busy}>
       <label>
         Взять за основу
-        <select value="" onChange={(e) => update(list[Number(e.target.value)])}>
+        <select
+          value=""
+          onChange={(e) => {
+            set(list[Number(e.target.value)]);
+            tell("");
+            ask("");
+          }}
+        >
           <option value="" disabled>
             Выбрать готовый вариант
           </option>
           <optgroup label="Готовые">
-            {presets.map((v, i) => (
+            {builtins.map((v, i) => (
               <option key={v.name} value={i}>
                 {v.name}
               </option>
@@ -233,7 +299,11 @@ export default function Variants({ r, set, mode }: Props) {
           {saved.length > 0 && (
             <optgroup label="Мои варианты">
               {saved.map((v, i) => (
-                <option key={v.name} value={i + presets.length}>
+                <option
+                  key={v.name}
+                  disabled={!!v.shaha && mode !== "DUEL"}
+                  value={i + builtins.length}
+                >
                   {v.name}
                 </option>
               ))}
@@ -250,161 +320,198 @@ export default function Variants({ r, set, mode }: Props) {
           onChange={(e) => update({ name: e.target.value })}
         />
       </label>
-      <small>
-        Меняйте любые параметры. В комнате применится текущая настройка. Для
-        других комнат сохраните её в профиле.
-      </small>
-      <details>
-        <summary>Колода и раздача · {r.size} карт</summary>
-        <div className="grid">
-          <label>
-            Колода
-            <select
-              value={r.size}
-              onChange={(e) => {
-                const size = Number(e.target.value) as Rules["size"];
-                const valid = (rank: Rules["order"][number]) =>
-                  deck(size).includes(`${rank}♣`);
-                update({
-                  size,
-                  order: [
-                    ...r.order.filter(valid),
-                    ...r.order.filter((v) => !valid(v)),
-                  ],
-                  permanent: r.permanent.filter((c) => deck(size).includes(c)),
-                });
-              }}
-            >
-              {[24, 32, 36].map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Раздача
-            <select
-              value={r.hand}
-              onChange={(e) => update({ hand: Number(e.target.value) })}
-            >
-              <option value={0}>Вся колода</option>
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <option key={n} value={n}>
-                  {n} с добором
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {select("Кто начинает", "first", leads)}
-        {check("clockwise", "Ход по часовой стрелке")}
-      </details>
-      <details>
-        <summary>Козыри · {trumps[r.trump]}</summary>
-        {select("Козырная масть", "trump", trumps)}
-        <small>
-          Постоянные козыри сильнее масти. Нажмите карту, чтобы убрать её.
-          Добавляйте по порядку от самой сильной.
-        </small>
-        <div className="chips">
-          {r.permanent.map((c, i) => (
-            <button
-              type="button"
-              key={c}
-              onClick={() =>
-                update({ permanent: r.permanent.filter((x) => x !== c) })
+      {r.shaha ? (
+        <>
+          <b>Дуэль с шахой · 36 карт</b>
+          {(["sweep", "takeover", "fill"] as const).map((key) => (
+            <label key={key} className="toggle">
+              <input
+                type="checkbox"
+                checked={r.shaha![key]}
+                onChange={(e) =>
+                  update({ shaha: { ...r.shaha!, [key]: e.target.checked } })
+                }
+              />
+              {
+                {
+                  sweep: "Шаха в ответе забирает всю взятку",
+                  takeover: "Перехват четырьмя козырями даже после захода",
+                  fill: "Дополнять недостающую масть козырями",
+                }[key]
               }
-            >
-              {i + 1}. {c} ×
-            </button>
+            </label>
           ))}
-        </div>
-        <div className="grid">
-          <select
-            aria-label="Добавить козырь"
-            value=""
-            onChange={(e) =>
-              update({
-                permanent: [...r.permanent, card.parse(e.target.value)],
-              })
-            }
-          >
-            <option disabled value="">
-              + Карта
-            </option>
-            {cards
-              .filter((c) => !r.permanent.includes(c))
-              .map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-          </select>
-          <button type="button" onClick={() => update({ permanent: [] })}>
-            Убрать все
-          </button>
-        </div>
-      </details>
-      <details>
-        <summary>Ограничения ходов</summary>
-        {check("follow", "Отвечать в масть при наличии")}
-        {r.follow && check("force", "Без масти обязательно козырять")}
-        {check("beat", "Перебивать, если возможно")}
-        {mode === "TEAM_2V2" &&
-          (r.force || r.beat) &&
-          check("protectPartner", "Не заставлять бить, если берёт союзник")}
-        {check("noTrumpLead", "Не заходить с козыря, пока есть другие карты")}
-      </details>
-      <details>
-        <summary>Старшинство и цена карт</summary>
-        <small>
-          Сверху сильнейшие. Стрелка поднимает ранг на одну позицию. Справа
-          указана цена.
-        </small>
-        {r.order.slice(0, r.size / 4).map((v, i) => (
-          <div key={v} className="rankrow">
-            <b>{v}</b>
-            <button
-              type="button"
-              aria-label={"Повысить " + v}
-              disabled={!i}
-              onClick={() => {
-                const order = [...r.order];
-                [order[i], order[i - 1]] = [order[i - 1], order[i]];
-                update({ order });
-              }}
-            >
-              ↑
-            </button>
-            <input
-              type="number"
-              min={0}
-              max={100}
-              required
-              aria-label={"Цена " + v}
-              value={r.values[v]}
-              onFocus={(e) => e.target.select()}
-              onChange={(e) =>
-                update({ values: { ...r.values, [v]: Number(e.target.value) } })
-              }
-            />
-          </div>
-        ))}
-        {num("last", "Бонус за последнюю взятку")}
-      </details>
-      <details>
-        <summary>Счёт и победа · до {r.target}</summary>
-        {select("Как вести счёт", "scoring", scores)}
-        {num("target", "До скольких играть", 1, 9999)}
-        {r.scoring !== "raw" && (
-          <>
+          <small>
+            Чтобы настроить другую колоду, старшинство или счёт, выберите другой
+            вариант в поле «Взять за основу».
+          </small>
+        </>
+      ) : (
+        <>
+          <small>
+            Меняйте любые параметры. В комнате применится текущая настройка. Для
+            других комнат сохраните её в профиле.
+          </small>
+          <details>
+            <summary>Колода и раздача · {r.size} карт</summary>
             <div className="grid">
-              {num("base", "Обычная запись", 1)}
-              {num("zero", "Без взяток", 1)}
-              {num("threshold", "Порог очков")}
-              {num("low", "Не выше порога", 1)}
+              <label>
+                Колода
+                <select
+                  value={r.size}
+                  onChange={(e) => {
+                    const size = Number(e.target.value) as Rules["size"];
+                    const valid = (rank: Rules["order"][number]) =>
+                      deck(size).includes(`${rank}♣`);
+                    update({
+                      size,
+                      order: [
+                        ...r.order.filter(valid),
+                        ...r.order.filter((v) => !valid(v)),
+                      ],
+                      permanent: r.permanent.filter((c) =>
+                        deck(size).includes(c),
+                      ),
+                    });
+                  }}
+                >
+                  {[24, 32, 36].map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Раздача
+                <select
+                  value={r.hand}
+                  onChange={(e) => update({ hand: Number(e.target.value) })}
+                >
+                  <option value={0}>Вся колода</option>
+                  {[1, 2, 3, 4, 5, 6].map((n) => (
+                    <option key={n} value={n}>
+                      {n} с добором
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-            {check("doubleDraw", "После ничьей удвоить запись")}
-          </>
-        )}
-      </details>
+            {select("Кто начинает", "first", leads)}
+            {check("clockwise", "Ход по часовой стрелке")}
+          </details>
+          <details>
+            <summary>Козыри · {trumps[r.trump]}</summary>
+            {select("Козырная масть", "trump", trumps)}
+            <small>
+              Постоянные козыри сильнее масти. Нажмите карту, чтобы убрать её.
+              Добавляйте по порядку от самой сильной.
+            </small>
+            <div className="chips">
+              {r.permanent.map((c, i) => (
+                <button
+                  type="button"
+                  key={c}
+                  onClick={() =>
+                    update({ permanent: r.permanent.filter((x) => x !== c) })
+                  }
+                >
+                  {i + 1}. {c} ×
+                </button>
+              ))}
+            </div>
+            <div className="grid">
+              <select
+                aria-label="Добавить козырь"
+                value=""
+                onChange={(e) =>
+                  update({
+                    permanent: [...r.permanent, card.parse(e.target.value)],
+                  })
+                }
+              >
+                <option disabled value="">
+                  + Карта
+                </option>
+                {cards
+                  .filter((c) => !r.permanent.includes(c))
+                  .map((c) => (
+                    <option key={c}>{c}</option>
+                  ))}
+              </select>
+              <button type="button" onClick={() => update({ permanent: [] })}>
+                Убрать все
+              </button>
+            </div>
+          </details>
+          <details>
+            <summary>Ограничения ходов</summary>
+            {check("follow", "Отвечать в масть при наличии")}
+            {r.follow && check("force", "Без масти обязательно козырять")}
+            {check("beat", "Перебивать, если возможно")}
+            {mode === "TEAM_2V2" &&
+              (r.force || r.beat) &&
+              check("protectPartner", "Не заставлять бить, если берёт союзник")}
+            {check(
+              "noTrumpLead",
+              "Не заходить с козыря, пока есть другие карты",
+            )}
+          </details>
+          <details>
+            <summary>Старшинство и цена карт</summary>
+            <small>
+              Сверху сильнейшие. Стрелка поднимает ранг на одну позицию. Справа
+              указана цена.
+            </small>
+            {r.order.slice(0, r.size / 4).map((v, i) => (
+              <div key={v} className="rankrow">
+                <b>{v}</b>
+                <button
+                  type="button"
+                  aria-label={"Повысить " + v}
+                  disabled={!i}
+                  onClick={() => {
+                    const order = [...r.order];
+                    [order[i], order[i - 1]] = [order[i - 1], order[i]];
+                    update({ order });
+                  }}
+                >
+                  ↑
+                </button>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  required
+                  aria-label={"Цена " + v}
+                  value={r.values[v]}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) =>
+                    update({
+                      values: { ...r.values, [v]: Number(e.target.value) },
+                    })
+                  }
+                />
+              </div>
+            ))}
+            {num("last", "Бонус за последнюю взятку")}
+          </details>
+          <details>
+            <summary>Счёт и победа · до {r.target}</summary>
+            {select("Как вести счёт", "scoring", scores)}
+            {num("target", "До скольких играть", 1, 9999)}
+            {r.scoring !== "raw" && (
+              <>
+                <div className="grid">
+                  {num("base", "Обычная запись", 1)}
+                  {num("zero", "Без взяток", 1)}
+                  {num("threshold", "Порог очков")}
+                  {num("low", "Не выше порога", 1)}
+                </div>
+                {check("doubleDraw", "После ничьей удвоить запись")}
+              </>
+            )}
+          </details>
+        </>
+      )}
       <Summary r={r} mode={mode} />
       <div className="row">
         <button type="button" onClick={() => store(false)}>

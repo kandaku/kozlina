@@ -32,6 +32,7 @@ export const config = z
   })
   .refine(
     (c) =>
+      (!c.settings.rules.shaha || c.gameMode === "DUEL") &&
       rulesets.some(
         (r) =>
           r.id === c.rulesetId &&

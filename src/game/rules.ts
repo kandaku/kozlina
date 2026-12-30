@@ -22,6 +22,13 @@ export const variantName = z
   .regex(/^[^\p{Cc}\p{Cf}]+$/u);
 export const rules = z
   .strictObject({
+    shaha: z
+      .strictObject({
+        sweep: z.boolean(),
+        takeover: z.boolean(),
+        fill: z.boolean(),
+      })
+      .optional(),
     name: variantName,
     size: z.union([z.literal(24), z.literal(32), z.literal(36)]),
     hand: z.number().int().min(0).max(6),
@@ -47,6 +54,7 @@ export const rules = z
   })
   .refine(
     (r) =>
+      (!r.shaha || matchesShaha(r)) &&
       new Set(r.order).size === 9 &&
       r.order
         .slice(0, r.size / 4)
@@ -81,6 +89,32 @@ const classic: Rules = {
   threshold: 30,
   doubleDraw: true,
 };
+export const shaha: Rules = {
+  ...classic,
+  name: "Козёл с шахой",
+  shaha: { sweep: true, takeover: false, fill: true },
+  hand: 4,
+  trump: "random",
+  permanent: ["6♠"],
+  scoring: "penalty",
+  force: true,
+  beat: true,
+};
+function matchesShaha(r: Record<string, unknown>): boolean {
+  return Object.entries(shaha).every(
+    ([key, v]) =>
+      key === "name" ||
+      key === "shaha" ||
+      (key === "values"
+        ? ranks.every(
+            (rank) =>
+              (r.values as Rules["values"])[rank] === shaha.values[rank],
+          )
+        : Array.isArray(v)
+          ? v.join() === (r[key] as string[]).join()
+          : v === r[key]),
+  );
+}
 export const presets: Rules[] = [
   classic,
   {

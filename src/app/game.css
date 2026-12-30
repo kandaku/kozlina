@@ -526,3 +526,39 @@ body:has(.dragghost) {
 .match[data-motion="collect"] h2 {
   overflow-wrap: anywhere;
 }
+.hand .playingcard[aria-pressed="true"] {
+  transform: translateY(-8px);
+  outline: 3px solid #78f3b4;
+  outline-offset: 2px;
+}
+.hand:has([aria-pressed]) {
+  padding-top: 14px;
+}
+.bundle-controls {
+  text-align: center;
+}
+.bundle-controls .actions {
+  margin: 8px 0;
+}
+.bundle-controls small {
+  color: var(--gold);
+}
+.trick.grouped {
+  display: grid;
+  max-width: 350px;
+  margin: auto;
+  gap: 8px 2px;
+}
+.trick.grouped > div {
+  max-width: 100%;
+  min-width: 0;
+}
+.dragghost {
+  display: flex;
+}
+.dragghost .face + .face {
+  margin-left: -24px;
+}
+.last > div {
+  flex-wrap: wrap;
+}

@@ -4,6 +4,8 @@ import { Card, comparable, rank, rules, suit, suits } from "../game/rules";
 import type { Room } from "../shared";
 import { Summary } from "./Variants";
 import CardMotion from "./CardMotion";
+import { covers, sameSuit } from "../game/shaha";
+import type { Rules } from "../game/rules";
 
 function Face({ c }: { c: Card }) {
   return (
@@ -40,14 +42,19 @@ function Hand({
   table,
   play,
   trump,
+  selected,
+  toggle,
 }: {
   cards: Card[];
   allowed: Card[];
   table: RefObject<HTMLDivElement | null>;
   play: (c: Card) => void;
   trump: (c: Card) => boolean;
+  selected?: Card[];
+  toggle?: (card: Card) => void;
 }) {
   const [drag, set] = useState<Drag | null>(null);
+  const origin = useRef({ x: 0, y: 0 });
   function hit(x: number, y: number) {
     const rect = table.current?.getBoundingClientRect();
     return (
@@ -66,12 +73,14 @@ function Hand({
           className={"playingcard" + (drag?.card === c ? " lifted" : "")}
           key={c}
           data-card={c}
+          aria-pressed={selected?.includes(c)}
           aria-label={"Сыграть " + c}
           disabled={!allowed.includes(c)}
           data-trump={trump(c)}
           onContextMenu={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0 || drag) return;
+            origin.current = { x: e.clientX, y: e.clientY };
             e.currentTarget.setPointerCapture(e.pointerId);
             set({
               pointer: e.pointerId,
@@ -93,12 +102,20 @@ function Hand({
           onPointerUp={(e) => {
             if (drag?.pointer !== e.pointerId) return;
             set(null);
-            if (allowed.includes(c) && hit(e.clientX, e.clientY)) play(c);
+            if (!allowed.includes(c)) return;
+            if (hit(e.clientX, e.clientY)) play(c);
+            else if (
+              Math.hypot(
+                e.clientX - origin.current.x,
+                e.clientY - origin.current.y,
+              ) < 10
+            )
+              toggle?.(c);
           }}
           onPointerCancel={() => set(null)}
           onLostPointerCapture={() => set(null)}
           onClick={(e) => {
-            if (e.detail === 0) play(c);
+            if (e.detail === 0) (toggle ?? play)(c);
           }}
         >
           <Face c={c} />
@@ -110,10 +127,110 @@ function Hand({
           className="dragghost"
           style={{ left: drag.x, top: drag.y }}
         >
-          <Face c={drag.card} />
+          {(selected?.includes(drag.card)
+            ? selected
+            : [...(selected ?? []), drag.card]
+          ).map((c) => (
+            <Face key={c} c={c} />
+          ))}
         </div>
       )}
     </div>
+  );
+}
+function BundleHand({
+  g,
+  r,
+  cards,
+  table,
+  busy,
+  move,
+}: {
+  g: View;
+  r: Rules;
+  cards: Card[];
+  table: RefObject<HTMLDivElement | null>;
+  busy: boolean;
+  move: (m: Move) => void;
+}) {
+  const [selected, set] = useState<Card[]>([]);
+  const lead = g.trick.map((p) => p.card);
+  const mine = g.turn === g.seat;
+  const limit = lead.length || cards.length;
+  const valid = (v: Card[]) =>
+    lead.length ? v.length === lead.length : v.length > 0 && sameSuit(v);
+  const allowed =
+    busy || !mine
+      ? []
+      : cards.filter(
+          (c) =>
+            selected.includes(c) ||
+            (selected.length < limit &&
+              (!!lead.length || sameSuit([...selected, c]))),
+        );
+  const wins = covers(lead, selected, cards, g.trump, r.shaha!);
+  const submit = (v: Card[]) => {
+    if (!busy && mine && valid(v)) move({ type: "bundle", cards: v });
+  };
+  return (
+    <>
+      <Hand
+        cards={cards}
+        allowed={allowed}
+        table={table}
+        selected={selected}
+        toggle={(c) =>
+          set(
+            selected.includes(c)
+              ? selected.filter((x) => x !== c)
+              : [...selected, c],
+          )
+        }
+        play={(c) => {
+          const group = selected.includes(c) ? selected : [...selected, c];
+          if (valid(group)) submit(group);
+          else set(group);
+        }}
+        trump={(c) => comparable(r, c, g.trump).group === "trump"}
+      />
+      {!busy && mine && (
+        <div className="bundle-controls">
+          <small role="status">
+            {lead.length
+              ? valid(selected)
+                ? wins
+                  ? "Вы заберёте взятку"
+                  : "Взятка достанется сопернику"
+                : "Ответьте картами · " + selected.length + " из " + limit
+              : "Выберите карты одной масти · " +
+                selected.length +
+                " из " +
+                limit}
+          </small>
+          <div className="actions">
+            <button disabled={!selected.length} onClick={() => set([])}>
+              Очистить
+            </button>
+            <button
+              className="primary"
+              disabled={!valid(selected)}
+              onClick={() => submit(selected)}
+            >
+              {lead.length ? (wins ? "Перебить" : "Сбросить") : "Выложить"} ·{" "}
+              {selected.length}
+            </button>
+          </div>
+        </div>
+      )}
+      {!busy && g.canIntercept && (
+        <button
+          className="primary"
+          onClick={() => move({ type: "bundle", cards, intercept: true })}
+        >
+          Перехватить ход · 4 козыря
+        </button>
+      )}
+    </>
   );
 }
 export default function Match({
@@ -225,7 +342,8 @@ export default function Match({
       )}
       <div className="roundline">
         <b>
-          Раздача {round} {g.double && !done ? "×2" : ""}
+          {r.shaha ? "Кон" : "Раздача"} {round}{" "}
+          {g.double && !done ? (r.shaha ? "· за 4" : "×2") : ""}
         </b>
         <span>
           Козырь · {g.phase === "choose" ? "выбор" : (g.trump ?? "—")}{" "}
@@ -255,6 +373,11 @@ export default function Match({
                 ? "Ничья"
                 : "Раздача завершена"}
           </h2>
+          {r.shaha && g.phase === "over" && (
+            <b>
+              Козёл — {player(g.score.findIndex((v) => v >= r.target)).nickname}
+            </b>
+          )}
           <p>
             {r.scoring === "penalty" ? "Штрафы" : "Баллы"} ·{" "}
             {g.history
@@ -268,7 +391,8 @@ export default function Match({
               disabled={busy}
               onClick={() => move({ type: "next" })}
             >
-              Следующая раздача {g.double ? "×2" : ""}
+              Следующая раздача{" "}
+              {g.double ? (r.shaha ? "за 4 балла" : "×2") : ""}
             </button>
           )}
           {g.phase === "over" &&
@@ -355,11 +479,25 @@ export default function Match({
                 ))}
               </div>
             ) : (
-              <div className="trick">
+              <div
+                className={
+                  "trick" + (r.shaha && plays.length ? " grouped" : "")
+                }
+                style={
+                  r.shaha && plays.length
+                    ? {
+                        gridTemplateColumns:
+                          "repeat(" +
+                          (collecting ? plays.length / 2 : plays.length) +
+                          ", minmax(0, 1fr))",
+                      }
+                    : undefined
+                }
+              >
                 {plays.length ? (
                   plays.map((p) => (
                     <div
-                      key={p.seat}
+                      key={p.card}
                       className={
                         collecting && last?.winner === p.seat ? "won" : ""
                       }
@@ -385,18 +523,32 @@ export default function Match({
             </b>
             <small>
               {!animating && mine && g.phase === "play"
-                ? "Перетащите карту на стол"
+                ? r.shaha
+                  ? "Нажмите для выбора или тяните на стол"
+                  : "Перетащите карту на стол"
                 : "Ваша рука"}
             </small>
           </div>
-          <Hand
-            key={g.step}
-            cards={sorted}
-            allowed={busy ? [] : g.allowed}
-            table={table}
-            play={(card) => move({ type: "play", card })}
-            trump={(c) => strong(c).group === "trump"}
-          />
+          {r.shaha ? (
+            <BundleHand
+              key={g.step}
+              cards={sorted}
+              g={g}
+              r={r}
+              table={table}
+              busy={busy}
+              move={move}
+            />
+          ) : (
+            <Hand
+              key={g.step}
+              cards={sorted}
+              allowed={busy ? [] : g.allowed}
+              table={table}
+              play={(card) => move({ type: "play", card })}
+              trump={(c) => strong(c).group === "trump"}
+            />
+          )}
         </>
       )}
       {g.autoSeat !== null && (
@@ -409,7 +561,7 @@ export default function Match({
           </b>
           <div>
             {last.plays.map((p) => (
-              <span key={p.seat} title={player(p.seat).nickname}>
+              <span key={p.card} title={player(p.seat).nickname}>
                 {p.card}
               </span>
             ))}

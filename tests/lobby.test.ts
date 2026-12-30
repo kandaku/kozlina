@@ -25,7 +25,8 @@ async function until(check: () => Promise<boolean>) {
   }
   assert.fail("Изменение не получено");
 }
-test("PostgreSQL, API и Socket.IO", { timeout: 90000 }, async (t) => {
+const timeout = Number(process.env.LOBBY_TEST_TIMEOUT_MS) || 90000;
+test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
   const pg = await database();
   const { db } = await import("../src/server/db");
   const { api } = await import("../src/server/api");

@@ -15,6 +15,7 @@ import {
   view,
   InvalidMove,
   GameState,
+  canIntercept,
 } from "../game/kozel";
 import { isDeepStrictEqual } from "node:util";
 import { modes, team } from "../game/modes";
@@ -223,9 +224,17 @@ async function remove(tx: Tx, l: Lobby, ids: string[]) {
   if (ids.includes(l.hostId)) return { hostId: remaining[0].userId };
   return {};
 }
+function autoSeat(s: GameState, r: Room) {
+  const settings = rules.parse(r.settings.rules);
+  const intercept = r.players.find(
+    (p) => p.isBot && canIntercept(s, settings, p.seat),
+  );
+  return intercept?.seat ?? s.turn;
+}
 function deadline(s: GameState, r: Room) {
   if (s.phase !== "play" && s.phase !== "choose") return null;
-  const bot = r.players.some((p) => p.seat === s.turn && p.isBot);
+  const acting = autoSeat(s, r);
+  const bot = r.players.some((p) => p.seat === acting && p.isBot);
   const delay = bot ? 1200 : (r.settings.turnTimeLimit ?? 0) * 1000;
   return delay ? new Date((s.motion?.until ?? Date.now()) + delay) : null;
 }
@@ -248,7 +257,7 @@ async function advance(
   if (!automatic && state.step !== step)
     conflict("Стол уже изменился. Проверьте ход.");
   const settings = rules.parse(r.settings.rules);
-  const actor = automatic ? state.ids[state.turn] : id;
+  const actor = automatic ? state.ids[autoSeat(state, r)] : id;
   const timedOut = automatic && !r.players.find((p) => p.id === actor)?.isBot;
   const command = automatic
     ? decide(
@@ -270,7 +279,8 @@ async function advance(
   state.motion =
     command.type === "next"
       ? { kind: "deal", until: Date.now() + dealMs, draw: false }
-      : command.type === "play" && !state.trick.length
+      : (command.type === "play" || command.type === "bundle") &&
+          !state.trick.length
         ? {
             kind: "collect",
             until: Date.now() + holdMs + collectMs + (draw ? drawMs : 0),
