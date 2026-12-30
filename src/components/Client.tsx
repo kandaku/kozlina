@@ -26,6 +26,7 @@ import { rulesets } from "../game/core";
 import Home, { Cards } from "./Home";
 import Settings from "./Settings";
 import Table from "./Table";
+import Guide from "./Guide";
 import { Bot } from "lucide-react";
 import Match from "./Match";
 import { Summary } from "./Variants";
@@ -308,12 +309,13 @@ export default function Client() {
             Козёл
           </button>
           {user && (
-            <button onClick={() => open("profile")}>
+            <button className="profile-link" onClick={() => open("profile")}>
               <i className={connected ? "dot" : "dot off"} />
-              {user.nickname}
+              <span>{user.nickname}</span>
               <Pencil size={14} />
             </button>
           )}
+          <Guide room={r} />
         </div>
       </header>
       <main>

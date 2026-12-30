@@ -53,6 +53,10 @@ async function smoke() {
       const click = (p: Page, name: string) =>
         p.getByRole("button", { name, exact: true }).last().click();
       await login(a, "/", "Миша");
+      await click(a, "Как играть");
+      await a.getByText("Пример взятки").waitFor();
+      await a.keyboard.press("Escape");
+      await a.getByRole("dialog").waitFor({ state: "hidden" });
       await click(a, "Создать лобби");
       await a.getByRole("dialog").getByText("1×1", { exact: true }).click();
       await a.getByLabel("Название варианта").fill("Дуэль клуба");
@@ -77,6 +81,12 @@ async function smoke() {
       await login(b, new URL(a.url()).pathname, "Катя");
       await click(b, "Присоединиться");
       await b.getByText("Катя (вы)", { exact: false }).waitFor();
+      await click(b, "Как играть");
+      const guide = b.getByRole("dialog", { name: "Как играть в Козла" });
+      await guide.getByText(/За вашим столом.*Дуэль клуба/).waitFor();
+      await guide.getByText("5. Счёт и победа").scrollIntoViewIfNeeded();
+      assert(await guide.evaluate((el) => el.scrollWidth <= el.clientWidth));
+      await click(b, "Закрыть правила");
       await b.reload();
       await click(b, "Я готов");
       await click(a, "Я готов");

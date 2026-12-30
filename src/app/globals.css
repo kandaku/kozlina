@@ -602,3 +602,122 @@ main {
     transition: none !important;
   }
 }
+
+header .profile-link {
+  margin-left: auto;
+}
+.profile-link span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+header .guide-link {
+  color: var(--gold);
+  flex: none;
+}
+header .brand {
+  flex: none;
+}
+.guide {
+  width: min(610px, 94vw);
+  max-height: 88dvh;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 0;
+  overscroll-behavior: contain;
+  overflow: auto;
+  box-shadow: 0 25px 100px #0008;
+}
+.guide::backdrop {
+  background: #061010cc;
+  backdrop-filter: blur(5px);
+}
+body:has(.guide[open]) {
+  overflow: hidden;
+}
+.guide-head {
+  background: var(--panel);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.guide-head h2 {
+  margin: 0;
+  font: bold clamp(19px, 5vw, 26px) Georgia;
+}
+.guide-head button {
+  padding: 10px;
+}
+.guide article {
+  padding: 18px 24px 26px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: #d4e5e0;
+}
+.guide h3,
+.guide b,
+.guide small {
+  color: var(--gold);
+}
+.guide h3 {
+  margin: 21px 0 8px;
+  font-size: 18px;
+}
+.guide p,
+.guide li {
+  text-align: left;
+  margin: 8px 0;
+}
+.guide ul,
+.guide ol {
+  padding-left: 21px;
+}
+.guide table {
+  width: 100%;
+  text-align: center;
+  background: #0c201e;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.guide th {
+  padding: 6px;
+  color: var(--gold);
+}
+.guide aside,
+.guide .guide-warning {
+  padding: 14px;
+  background: #102420;
+  border-left: 3px solid var(--gold);
+  border-radius: 8px;
+}
+@media (max-width: 550px) {
+  header .guide-link span {
+    display: none;
+  }
+  header .guide-link {
+    padding: 11px;
+  }
+  header .row {
+    gap: 6px;
+  }
+  header .profile-link {
+    padding: 10px;
+    gap: 6px;
+  }
+  .guide article,
+  .guide-head {
+    padding: 14px;
+  }
+  .guide table {
+    font-size: 12px;
+  }
+  .guide th {
+    padding: 4px 1px;
+  }
+}
