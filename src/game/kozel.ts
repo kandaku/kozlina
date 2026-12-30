@@ -1,0 +1,279 @@
+import { randomInt } from "node:crypto";
+import { z } from "zod";
+import type { Participant } from "./core";
+import {
+  card,
+  Card,
+  Suit,
+  Rules,
+  deck,
+  suits,
+  suit,
+  rank,
+  comparable,
+} from "./rules";
+
+export const move = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("play"), card }),
+  z.strictObject({ type: z.literal("choose"), trump: z.enum(suits) }),
+  z.strictObject({ type: z.literal("next") }),
+]);
+export type Move = z.infer<typeof move>;
+type Play = { seat: number; card: Card };
+type Result = {
+  points: number[];
+  tricks: number[];
+  awards: number[];
+  score: number[];
+  draw: boolean;
+};
+type State = {
+  ids: string[];
+  sides: number[];
+  hands: Card[][];
+  stock: Card[];
+  turn: number;
+  first: number;
+  trump: Suit | null;
+  shown: Card | null;
+  phase: "choose" | "play" | "round" | "over";
+  trick: Play[];
+  last: { plays: Play[]; winner: number; points: number } | null;
+  points: number[];
+  tricks: number[];
+  score: number[];
+  history: Result[];
+  double: boolean;
+  winners: number[];
+  step: number;
+};
+function next(s: State, seat: number, r: Rules) {
+  const n = s.ids.length;
+  // Seat 1 sits on the right when seat 0 is at the bottom.
+  return (seat + (r.clockwise ? -1 : 1) + n) % n;
+}
+function deal(s: State, r: Rules) {
+  const n = s.ids.length;
+  const cards = deck(r.size);
+  // For 32 cards at a three-seat table, remove two lowest-value cards before shuffling.
+  const excess = cards.length % n;
+  if (excess)
+    cards
+      .sort(
+        (a, b) =>
+          r.values[rank(a)] - r.values[rank(b)] ||
+          Number(r.permanent.includes(a)) - Number(r.permanent.includes(b)) ||
+          r.order.indexOf(rank(b)) - r.order.indexOf(rank(a)),
+      )
+      .splice(0, excess);
+  for (let i = cards.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [cards[i], cards[j]] = [cards[j], cards[i]];
+  }
+  s.shown = r.trump === "bottom" ? cards.at(-1)! : null;
+  s.trump =
+    r.trump === "bottom"
+      ? suit(s.shown!)
+      : r.trump === "random"
+        ? suits[randomInt(4)]
+        : r.trump === "none" || r.trump === "order"
+          ? null
+          : r.trump;
+  s.first =
+    r.first === "random" || !s.history.length
+      ? randomInt(n)
+      : r.first === "winner"
+        ? s.last!.winner
+        : next(s, s.first, r);
+  s.turn = s.first;
+  s.phase = r.trump === "order" ? "choose" : "play";
+  s.hands = s.ids.map(() => []);
+  const count = r.hand || cards.length / n;
+  let seat = s.first;
+  for (let i = 0; i < count * n; i++) {
+    s.hands[seat].push(cards.shift()!);
+    seat = next(s, seat, r);
+  }
+  s.stock = cards;
+  s.points = s.score.map(() => 0);
+  s.tricks = s.score.map(() => 0);
+  s.trick = [];
+  s.last = null;
+  return s;
+}
+export function initial(players: Participant[], rules: Rules): State {
+  const ordered = [...players].sort((a, b) => a.seat - b.seat);
+  const sides = ordered.map((p) => (p.team === null ? p.seat : p.team - 1));
+  return deal(
+    {
+      ids: ordered.map((p) => p.id),
+      sides,
+      score: Array(new Set(sides).size).fill(0),
+      history: [],
+      winners: [],
+      step: 0,
+      double: false,
+      hands: [],
+      stock: [],
+      turn: 0,
+      first: 0,
+      trump: null,
+      shown: null,
+      phase: "play",
+      trick: [],
+      last: null,
+      points: [],
+      tricks: [],
+    },
+    rules,
+  );
+}
+function stronger(a: Card, b: Card, s: State, r: Rules) {
+  const A = comparable(r, a, s.trump),
+    B = comparable(r, b, s.trump);
+  return A.group === B.group ? A.power > B.power : A.group === "trump";
+}
+function best(s: State, r: Rules) {
+  return s.trick.reduce((a, b) => (stronger(b.card, a.card, s, r) ? b : a));
+}
+export function legal(s: State, r: Rules, seat: number) {
+  if (s.phase !== "play" || seat !== s.turn) return [];
+  const group = (c: Card) => comparable(r, c, s.trump).group;
+  const hand = s.hands[seat];
+  const trump = (c: Card) => group(c) === "trump";
+  if (!s.trick.length)
+    return r.noTrumpLead && hand.some((c) => !trump(c))
+      ? hand.filter((c) => !trump(c))
+      : hand;
+  const high = best(s, r);
+  const partner = r.protectPartner && s.sides[high.seat] === s.sides[seat];
+  const same = hand.filter((c) => group(c) === group(s.trick[0].card));
+  let allowed = hand;
+  if (r.follow && same.length) allowed = same;
+  else if (!partner && r.force && hand.some(trump))
+    allowed = hand.filter(trump);
+  if (!partner && r.beat) {
+    const winning = allowed.filter((c) => stronger(c, high.card, s, r));
+    if (winning.length) return winning;
+  }
+  return allowed;
+}
+function finish(s: State, r: Rules) {
+  const max = Math.max(...s.points);
+  const draw = s.points.filter((v) => v === max).length > 1;
+  const bonus = (value: number, tricks: number) =>
+    (s.double ? 2 : 1) *
+    (tricks === 0 ? r.zero : value <= r.threshold ? r.low : r.base);
+  const awards = s.points.map((value, i) => {
+    if (r.scoring === "raw") return value;
+    if (draw) return 0;
+    if (r.scoring === "penalty")
+      return value === max ? 0 : bonus(value, s.tricks[i]);
+    return value !== max
+      ? 0
+      : bonus(
+          Math.max(...s.points.filter((_, k) => k !== i)),
+          s.tricks.reduce((n, t, k) => n + (k === i ? 0 : t), 0),
+        );
+  });
+  s.score = s.score.map((v, i) => v + awards[i]);
+  s.history.push({
+    points: [...s.points],
+    tricks: [...s.tricks],
+    score: [...s.score],
+    draw,
+    awards,
+  });
+  s.double = draw && r.doubleDraw && r.scoring !== "raw";
+  s.phase = Math.max(...s.score) >= r.target ? "over" : "round";
+  if (s.phase === "over") {
+    const won = (r.scoring === "penalty" ? Math.min : Math.max)(...s.score);
+    s.winners = s.score.flatMap((v, i) => (v === won ? [i] : []));
+  }
+}
+export class InvalidMove extends Error {}
+export function apply(s: State, r: Rules, id: string, action: Move) {
+  const seat = s.ids.indexOf(id);
+  if (seat < 0) throw new InvalidMove("Вы не участвуете в партии");
+  if (action.type === "next") {
+    if (s.phase !== "round") throw new InvalidMove("Раздача недоступна");
+    s.step++;
+    return deal(s, r);
+  }
+  if (seat !== s.turn) throw new InvalidMove("Сейчас ход другого игрока");
+  if (action.type === "choose") {
+    if (s.phase !== "choose") throw new InvalidMove("Козырь уже определён");
+    s.trump = action.trump;
+    s.phase = "play";
+    s.step++;
+    return s;
+  }
+  if (!legal(s, r, seat).includes(action.card))
+    throw new InvalidMove("Этой картой нельзя ходить");
+  s.step++;
+  s.hands[seat].splice(s.hands[seat].indexOf(action.card), 1);
+  s.trick.push({ seat, card: action.card });
+  s.turn = next(s, seat, r);
+  if (s.trick.length < s.ids.length) return s;
+  const winner = best(s, r).seat;
+  s.turn = winner;
+  if (s.stock.length) {
+    let who = winner;
+    for (let i = 0; i < s.ids.length; i++) {
+      s.hands[who].push(s.stock.shift()!);
+      who = next(s, who, r);
+    }
+  }
+  const ended = !s.hands[winner].length;
+  const points = s.trick.reduce(
+    (n, p) => n + r.values[rank(p.card)],
+    ended ? r.last : 0,
+  );
+  s.points[s.sides[winner]] += points;
+  s.tricks[s.sides[winner]]++;
+  s.last = { plays: s.trick, winner, points };
+  s.trick = [];
+  if (ended) finish(s, r);
+  return s;
+}
+export function view(s: State, r: Rules, id: string) {
+  const seat = s.ids.indexOf(id);
+  if (seat < 0) throw new InvalidMove("Нет доступа");
+  const {
+    phase,
+    turn,
+    trick,
+    last,
+    trump,
+    shown,
+    points,
+    tricks,
+    score,
+    history,
+    winners,
+    step,
+    double,
+  } = s;
+  return {
+    phase,
+    turn,
+    trick,
+    last,
+    trump,
+    shown,
+    points,
+    tricks,
+    score,
+    history,
+    winners,
+    step,
+    double,
+    seat,
+    counts: s.hands.map((h) => h.length),
+    stock: s.stock.length,
+    hand: s.hands[seat],
+    allowed: legal(s, r, seat),
+  };
+}
+export type View = ReturnType<typeof view>;
+export type GameState = State;

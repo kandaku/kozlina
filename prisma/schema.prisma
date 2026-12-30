@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id         String       @id @default(uuid())
+  nickname   String
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  sessions   Session[]
+  hosted     Lobby[]
+  membership LobbyPlayer?
+  presets    Preset[]
+}
+
+model Preset {
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name   String
+  rules  Json
+
+  @@id([userId, name])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([userId])
+}
+
+enum Status {
+  WAITING
+  PLAYING
+  FINISHED
+  CLOSED
+}
+
+enum Visibility {
+  PUBLIC
+  UNLISTED
+  PRIVATE
+}
+
+model Lobby {
+  id             String        @id @default(uuid())
+  code           String        @unique
+  name           String
+  hostId         String
+  host           User          @relation(fields: [hostId], references: [id])
+  status         Status        @default(WAITING)
+  gameMode       String
+  rulesetId      String
+  rulesetVersion Int
+  settings       Json
+  visibility     Visibility
+  passwordHash   String?
+  revision       Int           @default(1)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  players        LobbyPlayer[]
+  games          Game[]
+
+  @@index([visibility, status, updatedAt])
+  @@index([hostId])
+}
+
+model LobbyPlayer {
+  id             String    @id @default(uuid())
+  lobbyId        String
+  lobby          Lobby     @relation(fields: [lobbyId], references: [id], onDelete: Cascade)
+  userId         String    @unique
+  user           User      @relation(fields: [userId], references: [id])
+  seat           Int
+  isReady        Boolean   @default(false)
+  joinedAt       DateTime  @default(now())
+  disconnectedAt DateTime? @default(now())
+
+  @@unique([lobbyId, seat])
+  @@index([disconnectedAt])
+}
+
+model Game {
+  id             String    @id @default(uuid())
+  lobbyId        String
+  lobby          Lobby     @relation(fields: [lobbyId], references: [id])
+  status         Status    @default(PLAYING)
+  gameMode       String
+  rulesetId      String
+  rulesetVersion Int
+  config         Json
+  state          Json
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  finishedAt     DateTime?
+
+  @@index([lobbyId, createdAt])
+}

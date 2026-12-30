@@ -1,0 +1,6 @@
+CREATE TABLE "Preset" (
+"userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+"name" TEXT NOT NULL,
+"rules" JSONB NOT NULL,
+PRIMARY KEY ("userId","name")
+);

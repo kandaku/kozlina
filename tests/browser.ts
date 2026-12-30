@@ -1,0 +1,158 @@
+import { chromium, Page } from "playwright";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { database } from "./database";
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+
+async function smoke() {
+  const dev = process.argv.includes("--dev");
+  const pg = dev ? null : await database();
+  const port = "4127",
+    url = "http://localhost:" + port;
+  const start = () =>
+    spawn(
+      process.execPath,
+      ["--import", "tsx", "server.ts", dev ? "--demo" : "--production"],
+      {
+        stdio: ["ignore", "inherit", "inherit", "ipc"],
+        env: { ...process.env, PORT: port, APP_URL: url },
+      },
+    );
+  let server = start();
+  try {
+    for (let i = 0; i < 80; i++) {
+      if (server.exitCode !== null) throw Error("Сервер остановлен");
+      if (
+        await fetch(url + "/api/health")
+          .then((r) => r.ok)
+          .catch(() => false)
+      )
+        break;
+      await delay(500);
+    }
+    assert.equal((await fetch(url + "/api/auth/me")).status, 401);
+    const browser = await chromium.launch({
+      channel: process.platform === "win32" ? "msedge" : undefined,
+    });
+    try {
+      const a = await browser.newPage(),
+        b = await browser.newPage({ viewport: { width: 375, height: 812 } });
+      async function login(p: Page, path: string, name: string) {
+        p.on("pageerror", console.error);
+        p.setDefaultTimeout(12000);
+        await p.goto(url + path);
+        await p.getByLabel("Ваш никнейм").fill(name);
+        await click(p, "Продолжить");
+      }
+      const click = (p: Page, name: string) =>
+        p.getByRole("button", { name, exact: true }).last().click();
+      await login(a, "/", "Миша");
+      await click(a, "Создать лобби");
+      await a.getByRole("dialog").getByText("1×1", { exact: true }).click();
+      await a.getByLabel("Название варианта").fill("Дуэль клуба");
+      await a.getByText("Счёт и победа", { exact: false }).click();
+      await a.getByLabel("Как вести счёт").selectOption("raw");
+      await a.getByLabel("До скольких играть").fill("1");
+      await click(a, "Сохранить вариант");
+      await a.getByText("Вариант сохранён в вашем профиле").waitFor();
+      await a.getByText("Перенести правила в другой профиль").click();
+      const exported = a.waitForEvent("download");
+      await click(a, "Скачать JSON");
+      const filename = await (await exported).path();
+      await a.getByLabel("Название варианта").fill("Временное имя");
+      await a.getByLabel("Открыть файл").setInputFiles(filename);
+      await a.getByText("Вариант открыт.", { exact: false }).waitFor();
+      assert.equal(
+        await a.getByLabel("Название варианта").inputValue(),
+        "Дуэль клуба",
+      );
+      await click(a, "Создать лобби");
+      await a.waitForURL("**/lobby/*");
+      await login(b, new URL(a.url()).pathname, "Катя");
+      await click(b, "Присоединиться");
+      await b.getByText("Катя (вы)", { exact: false }).waitFor();
+      await b.reload();
+      await click(b, "Я готов");
+      await click(a, "Я готов");
+      await click(a, "Начать игру");
+      await b.waitForURL("**/game/*");
+      const step = async (i: number) => {
+        const selector = '.match[data-step="' + i + '"]';
+        await Promise.all([
+          a.locator(selector).waitFor(),
+          b.locator(selector).waitFor(),
+        ]);
+        const actor = (await a.getByText("Ваш ход", { exact: true }).count())
+          ? a
+          : b;
+        await actor.locator(".playingcard:enabled").first().click();
+      };
+      await step(0);
+      await b.locator('.match[data-step="1"]').waitFor();
+      if (!process.argv.includes("--dev")) {
+        const exit = once(server, "exit");
+        server.kill();
+        await exit;
+        await b.getByText("Подключаемся к серверу…").waitFor();
+        server = start();
+        await b
+          .getByText("Подключаемся к серверу…")
+          .waitFor({ state: "hidden", timeout: 30000 });
+        await a
+          .getByText("Подключаемся к серверу…")
+          .waitFor({ state: "hidden", timeout: 30000 });
+      }
+      await b.reload();
+      await b.locator('.match[data-step="1"]').waitFor();
+      assert(
+        await b.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      for (let i = 1; i < 36; i++) await step(i);
+      await b.getByText("Победа ·", { exact: false }).waitFor();
+      await click(a, "Вернуть всех в лобби");
+      await b.waitForURL("**/lobby/*");
+      await click(a, "Закрыть комнату");
+      await click(a, "Подтвердить");
+      await b.waitForURL(url + "/");
+      await click(a, "Создать лобби");
+      await a
+        .getByLabel("Взять за основу")
+        .selectOption({ label: "Дуэль клуба" });
+      assert.equal(
+        await a.getByLabel("Название варианта").inputValue(),
+        "Дуэль клуба",
+      );
+      await click(a, "Создать лобби");
+      await a.waitForURL("**/lobby/*");
+      const code = new URL(a.url()).pathname.split("/").pop()!;
+      await click(b, "Войти");
+      await b.waitForURL("**/lobby/" + code);
+      await click(b, "Выйти из лобби");
+      await click(b, "Подтвердить");
+      await b.getByLabel("Код комнаты").fill(code.toLowerCase());
+      await click(b, "Присоединиться");
+      await b.waitForURL("**/lobby/" + code);
+      await click(a, "Закрыть комнату");
+      await click(a, "Подтвердить");
+      await b.waitForURL(url + "/");
+      console.log("Два браузерных контекста: OK");
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    if (server.connected) {
+      const exit = once(server, "exit");
+      server.disconnect();
+      const [code] = await exit;
+      assert.equal(code, 0);
+    }
+    await pg?.stop();
+  }
+}
+smoke().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

@@ -1,0 +1,286 @@
+.variants,
+.match,
+.results,
+.variants details[open],
+.summary[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.variants {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.variants details,
+.summary {
+  padding: 12px 14px;
+  background: #102421;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.variants details[open] > *,
+.summary[open] > * {
+  margin-top: 10px;
+}
+summary {
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.summary p {
+  margin: 0;
+  text-align: left;
+  font-size: 14px;
+  color: #cadad5;
+}
+.toggle,
+.chips,
+.rankrow,
+.hand,
+.trick,
+.roundline,
+.opponents,
+.scoreboard,
+.last,
+.last div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toggle {
+  flex-direction: row;
+}
+.chips,
+.hand,
+.roundline,
+.last,
+.scoreboard {
+  flex-wrap: wrap;
+}
+.chips button,
+.rankrow button,
+.rankrow input {
+  padding: 6px 10px;
+}
+.rankrow b {
+  margin-right: auto;
+}
+.rankrow input {
+  width: 80px;
+}
+.match {
+  max-width: 760px;
+  margin: auto;
+  overflow-wrap: anywhere;
+}
+.roundline,
+.last {
+  justify-content: space-between;
+  font-size: 14px;
+}
+.roundline {
+  color: var(--gold);
+}
+.scoreboard > div,
+.opponents > div {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+  flex: 1;
+  background: #162d28;
+  min-width: 0;
+}
+.scoreboard b,
+.opponents b,
+.trick small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--team, var(--ink));
+}
+.scoreboard strong {
+  color: var(--gold);
+  font: 24px Georgia;
+}
+.arena,
+.results {
+  padding: 18px;
+  border-radius: 36px;
+  border: 4px solid #795d39;
+  outline: 1px solid #bb965f;
+  box-shadow: inset 0 0 40px #001c16aa;
+  background: radial-gradient(ellipse at center, #287456, #104337);
+  text-align: center;
+}
+.opponents {
+  flex-direction: row-reverse;
+  justify-content: center;
+}
+.opponents > div {
+  background: #09291fbb;
+  max-width: 180px;
+  padding: 7px;
+}
+.opponents .active {
+  border-color: var(--gold);
+  box-shadow: 0 0 14px #efd09838;
+}
+.arena h2 {
+  color: #fff3cb;
+  margin: 14px 0;
+  font-size: 24px;
+}
+.results {
+  align-items: center;
+}
+.results p {
+  margin: 0;
+}
+.trick,
+.hand {
+  justify-content: center;
+}
+.trick {
+  min-height: 110px;
+}
+.trick > div {
+  max-width: 22%;
+  animation: appear 0.24s;
+}
+.trick small {
+  color: white;
+}
+.face {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  color: #152523;
+  background: linear-gradient(140deg, #fff, #eee5d3);
+  width: 60px;
+  height: 86px;
+  padding: 6px 8px;
+  line-height: 1;
+  border-radius: 8px;
+  box-shadow: 0 4px 8px #0003;
+  font: bold 20px/1 Georgia;
+  user-select: none;
+  margin: auto;
+}
+.face[data-red="true"] {
+  color: #b03139;
+}
+.face span {
+  font-size: 38px;
+  align-self: center;
+}
+button.playingcard {
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  position: relative;
+}
+button.playingcard:disabled {
+  opacity: 0.68;
+}
+button.playingcard:enabled:hover {
+  transform: translateY(-5px);
+}
+.playingcard[data-trump="true"] .face {
+  box-shadow:
+    0 0 0 2px #ecba60,
+    0 6px 9px #0004;
+}
+.playingcard[data-trump="true"]:after {
+  content: "★";
+  color: #996219;
+  font-size: 13px;
+  position: absolute;
+  right: 4px;
+  top: 3px;
+}
+.hand {
+  gap: 10px;
+  padding-block: 6px;
+}
+.suitbtn {
+  font-size: 25px;
+  background: #fff3df;
+  color: #16372d;
+}
+.suitbtn:nth-child(n + 3) {
+  color: #ae3535;
+}
+.last {
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.last span {
+  background: #213d37;
+  border-radius: 5px;
+  padding: 4px 7px;
+}
+.match .danger {
+  align-self: center;
+}
+@media (max-width: 600px) {
+  .scoreboard > div {
+    flex: 1 1 43%;
+    padding: 6px 10px;
+  }
+  .scoreboard strong {
+    font-size: 18px;
+    float: right;
+  }
+  .scoreboard b {
+    display: inline-block;
+    max-width: 60%;
+    font-size: 14px;
+  }
+  .scoreboard small,
+  .opponents small {
+    font-size: 11px;
+  }
+  .roundline {
+    font-size: 12px;
+  }
+  .arena {
+    padding: 12px 6px;
+    border-radius: 24px;
+  }
+  .arena h2 {
+    font-size: 21px;
+    margin: 10px 0;
+  }
+  .face {
+    width: 47px;
+    height: 68px;
+    font-size: 17px;
+    padding: 5px;
+  }
+  .face span {
+    font-size: 30px;
+  }
+  .trick {
+    min-height: 88px;
+  }
+  .hand {
+    gap: 8px;
+  }
+  .opponents {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .opponents > div {
+    padding: 6px 3px;
+  }
+  .variants .row {
+    flex-wrap: wrap;
+  }
+  .match .row {
+    font-size: 13px;
+  }
+}

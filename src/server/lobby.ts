@@ -1,0 +1,475 @@
+import { Prisma } from "@prisma/client";
+import { customAlphabet } from "nanoid";
+import { z } from "zod";
+import { db, Fault } from "./db";
+import { matches, protect } from "./auth";
+import { config } from "../game/core";
+import { preview } from "../game/preview";
+import { rules } from "../game/rules";
+import {
+  initial,
+  apply,
+  move,
+  view,
+  InvalidMove,
+  GameState,
+} from "../game/kozel";
+import { isDeepStrictEqual } from "node:util";
+import { modes, team } from "../game/modes";
+import { options, password, Room, Listing, Current } from "../shared";
+
+const generate = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
+const include = {
+  players: {
+    include: { user: { select: { nickname: true } } },
+    orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
+  },
+  games: { where: { status: "PLAYING" }, select: { id: true } },
+} satisfies Prisma.LobbyInclude;
+type Lobby = Prisma.LobbyGetPayload<{ include: typeof include }>;
+type Tx = Prisma.TransactionClient;
+export type Presence = (id: string) => boolean;
+function conflict(msg: string): never {
+  throw new Fault(409, msg);
+}
+function denied(): never {
+  throw new Fault(403, "Недостаточно прав");
+}
+function missing(): never {
+  throw new Fault(404, "Комната не найдена или закрыта");
+}
+function member(userId: string, seat: number, online: Presence) {
+  return { userId, seat, disconnectedAt: online(userId) ? null : new Date() };
+}
+export function snapshot(l: Lobby): Room {
+  if (l.status !== "WAITING" && l.status !== "PLAYING") missing();
+  const {
+    gameMode,
+    rulesetId,
+    rulesetVersion,
+    settings,
+    name,
+    visibility,
+    hostId,
+    code,
+    status,
+    revision,
+  } = l;
+  const validated = config.parse({
+    gameMode,
+    rulesetId,
+    rulesetVersion,
+    settings,
+  });
+  return {
+    ...validated,
+    name,
+    visibility,
+    hostId,
+    code,
+    status,
+    revision,
+    gameId: l.games[0]?.id ?? null,
+    players: l.players.map((p) => ({
+      id: p.userId,
+      nickname: p.user.nickname,
+      seat: p.seat,
+      isReady: p.isReady,
+      online: !p.disconnectedAt,
+      team: team(validated.gameMode, p.seat),
+    })),
+  };
+}
+export async function read(code: string, id: string, game = false) {
+  const l = await db.lobby.findUnique({ where: { code }, include });
+  if (!l || l.status === "CLOSED") missing();
+  if (!l.players.some((p) => p.userId === id))
+    throw new Fault(403, "Подтвердите вход в комнату", "NOT_MEMBER");
+  if (game && l.status !== "PLAYING") conflict("Партия не начата");
+  if (game && l.rulesetId === "kozel") {
+    const r = snapshot(l);
+    const record = await db.game.findUnique({
+      where: { id: r.gameId! },
+      select: { state: true, status: true },
+    });
+    if (record?.status !== "PLAYING") conflict("Партия завершена");
+    return {
+      ...r,
+      play: view(
+        record.state as unknown as GameState,
+        rules.parse(r.settings.rules),
+        id,
+      ),
+    };
+  }
+  return snapshot(l);
+}
+export async function current(userId: string): Promise<Current> {
+  const result = await db.lobbyPlayer.findUnique({
+    where: { userId },
+    select: { lobby: { select: { code: true, status: true } } },
+  });
+  const l = result?.lobby;
+  return l && (l.status === "WAITING" || l.status === "PLAYING")
+    ? { code: l.code, status: l.status }
+    : null;
+}
+export async function list(): Promise<Listing[]> {
+  const rows = await db.lobby.findMany({
+    where: { visibility: "PUBLIC", status: { in: ["WAITING", "PLAYING"] } },
+    orderBy: { createdAt: "desc" },
+    select: {
+      name: true,
+      host: { select: { nickname: true } },
+      code: true,
+      status: true,
+      gameMode: true,
+      rulesetId: true,
+      _count: { select: { players: true } },
+    },
+  });
+  return rows.map(({ _count, host, gameMode, ...l }) => ({
+    ...l,
+    gameMode: config.shape.gameMode.parse(gameMode),
+    host: host.nickname,
+    count: _count.players,
+  }));
+}
+async function settings(input: unknown, old?: Lobby) {
+  const { password, ...data } = options.parse(input);
+  let passwordHash = null;
+  if (data.visibility === "PRIVATE") {
+    passwordHash = password ? await protect(password) : old?.passwordHash;
+    if (!passwordHash) throw new Fault(400, "Укажите пароль комнаты");
+  }
+  return { ...data, passwordHash };
+}
+export async function create(id: string, input: unknown, online: Presence) {
+  const data = await settings(input);
+  for (let i = 0; i < 5; i++) {
+    try {
+      const l = await db.lobby.create({
+        data: {
+          ...data,
+          code: generate(),
+          hostId: id,
+          players: { create: member(id, 0, online) },
+        },
+        include,
+      });
+      return snapshot(l);
+    } catch (e) {
+      if (!(
+        e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002"
+      ))
+        throw e;
+      if (await current(id)) conflict("Вы уже в другой комнате");
+    }
+  }
+  conflict("Не удалось подобрать код. Попробуйте ещё раз");
+}
+export const commands = [
+  "join",
+  "ready",
+  "seat",
+  "settings",
+  "transfer-host",
+  "kick",
+  "leave",
+  "close",
+  "start",
+  "finish-preview",
+  "move",
+  "return",
+] as const;
+export type Command = (typeof commands)[number] | "presence" | "rename";
+export type Change = {
+  room: Room | null;
+  removed: string[];
+  reason: string;
+  publicChanged: boolean;
+  unchanged?: boolean;
+};
+function canStart(r: Room, online: Presence) {
+  const mode = modes[r.gameMode];
+  if (r.players.length !== mode.playerCount)
+    conflict("Дождитесь заполнения стола");
+  const seats = new Set(r.players.map((p) => p.seat));
+  for (let i = 0; i < mode.playerCount; i++)
+    if (!seats.has(i)) conflict("Проверьте рассадку игроков");
+  if (r.players.some((p) => !p.online || !online(p.id)))
+    conflict("Не все игроки подключены");
+  if (r.players.some((p) => !p.isReady)) conflict("Не все игроки готовы");
+}
+async function remove(tx: Tx, l: Lobby, ids: string[]) {
+  const remaining = l.players.filter((p) => !ids.includes(p.userId));
+  await tx.lobbyPlayer.deleteMany({
+    where: { lobbyId: l.id, userId: { in: ids } },
+  });
+  if (!remaining.length) return { status: "CLOSED" as const };
+  if (ids.includes(l.hostId)) return { hostId: remaining[0].userId };
+  return {};
+}
+export async function change(
+  code: string,
+  id: string,
+  action: Command,
+  input: unknown,
+  online: Presence,
+): Promise<Change | undefined> {
+  return db.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Lobby" WHERE code=${code} FOR UPDATE`;
+      const l = await tx.lobby.findUnique({ where: { code }, include });
+      if (!l || l.status === "CLOSED") missing();
+      const r = snapshot(l);
+      const me = l.players.find((p) => p.userId === id);
+      const lobbyId = l.id;
+      const capacity = modes[r.gameMode].playerCount;
+      const data: Prisma.LobbyUncheckedUpdateInput = {
+        revision: { increment: 1 },
+      };
+      let reset = false,
+        removed: string[] = [],
+        reason = "Вы вышли из лобби";
+      const waiting = l.status === "WAITING";
+      if (action === "presence") {
+        let dirty = false;
+        for (const p of l.players) {
+          const connected = online(p.userId);
+          if (connected === Boolean(p.disconnectedAt)) {
+            await tx.lobbyPlayer.update({
+              where: { id: p.id },
+              data: { disconnectedAt: connected ? null : new Date() },
+            });
+            dirty = true;
+          } else if (
+            waiting &&
+            !connected &&
+            p.disconnectedAt &&
+            Date.now() - p.disconnectedAt.getTime() >=
+              r.settings.reconnectTimeout * 1000
+          ) {
+            removed.push(p.userId);
+          }
+        }
+        if (!dirty && !removed.length) return;
+        reset = removed.length > 0;
+        reason = "Время переподключения истекло";
+      } else if (action === "join") {
+        if (me)
+          return {
+            room: r,
+            removed,
+            reason,
+            publicChanged: false,
+            unchanged: true,
+          };
+        if (!waiting) conflict("Партия уже началась");
+        if (await tx.lobbyPlayer.findUnique({ where: { userId: id } }))
+          conflict("Вы уже в другой комнате");
+        if (l.players.length >= capacity) conflict("Нет свободных мест");
+        const attempt = z.strictObject({ password }).parse(input).password;
+        if (
+          l.passwordHash &&
+          (!attempt || !(await matches(attempt, l.passwordHash)))
+        )
+          throw new Fault(
+            403,
+            attempt ? "Неверный пароль" : "Введите пароль",
+            "PASSWORD",
+          );
+        let seat = 0;
+        while (l.players.some((p) => p.seat === seat)) seat++;
+        await tx.lobbyPlayer.create({
+          data: { lobbyId, ...member(id, seat, online) },
+        });
+        reset = true;
+      } else {
+        if (!me) denied();
+        if (
+          !["ready", "seat", "leave", "rename", "move"].includes(action) &&
+          l.hostId !== id
+        )
+          denied();
+        if (
+          !waiting &&
+          !["finish-preview", "return", "move", "rename"].includes(action)
+        )
+          conflict("Партия уже началась");
+        switch (action) {
+          case "ready": {
+            const { isReady } = z
+              .strictObject({ isReady: z.boolean() })
+              .parse(input);
+            if (me.isReady === isReady)
+              return {
+                room: r,
+                removed,
+                reason,
+                publicChanged: false,
+                unchanged: true,
+              };
+            await tx.lobbyPlayer.update({
+              where: { id: me.id },
+              data: { isReady },
+            });
+            break;
+          }
+          case "seat": {
+            const { seat } = z
+              .strictObject({ seat: z.number().int().min(0).lt(capacity) })
+              .parse(input);
+            if (l.players.some((p) => p.seat === seat))
+              conflict("Место уже занято");
+            await tx.lobbyPlayer.update({
+              where: { id: me.id },
+              data: { seat },
+            });
+            reset = true;
+            break;
+          }
+          case "settings": {
+            const next = await settings(input, l);
+            if (modes[next.gameMode].playerCount < l.players.length)
+              conflict("Слишком много участников для этого формата");
+            if (next.gameMode !== r.gameMode) {
+              const ordered = [...l.players].sort((a, b) => a.seat - b.seat);
+              for (const [seat, p] of ordered.entries())
+                if (seat !== p.seat)
+                  await tx.lobbyPlayer.update({
+                    where: { id: p.id },
+                    data: { seat },
+                  });
+            }
+            reset =
+              next.gameMode !== r.gameMode ||
+              next.rulesetId !== r.rulesetId ||
+              next.rulesetVersion !== r.rulesetVersion ||
+              !isDeepStrictEqual(r.settings, next.settings);
+            Object.assign(data, next);
+            break;
+          }
+          case "kick":
+          case "transfer-host": {
+            const { userId } = z
+              .strictObject({ userId: z.string().uuid() })
+              .parse(input);
+            if (userId === id || !l.players.some((p) => p.userId === userId))
+              conflict("Выберите другого участника");
+            if (action === "kick") {
+              removed = [userId];
+              reason = "Владелец исключил вас из комнаты";
+            } else data.hostId = userId;
+            break;
+          }
+          case "leave":
+            removed = [id];
+            break;
+          case "close":
+            removed = l.players.map((p) => p.userId);
+            reason = "Владелец закрыл комнату";
+            break;
+          case "start": {
+            canStart(r, online);
+            const { gameMode, rulesetId, rulesetVersion, settings } = r;
+            const players = r.players.map(({ id, nickname, team, seat }) => ({
+              id,
+              nickname,
+              team,
+              seat,
+            }));
+            const state =
+              rulesetId === "kozel"
+                ? initial(players, rules.parse(settings.rules))
+                : preview.engine.initial(players, {});
+            await tx.game.create({
+              data: {
+                lobbyId,
+                gameMode,
+                rulesetId,
+                rulesetVersion,
+                config: {
+                  gameMode,
+                  rulesetId,
+                  rulesetVersion,
+                  settings,
+                  players,
+                  mode: modes[gameMode],
+                },
+                state,
+              },
+            });
+            data.status = "PLAYING";
+            break;
+          }
+          case "move": {
+            const {
+              gameId,
+              step,
+              action: command,
+            } = z
+              .strictObject({
+                gameId: z.string().uuid(),
+                step: z.number().int().nonnegative(),
+                action: move,
+              })
+              .parse(input);
+            if (waiting || r.rulesetId !== "kozel" || gameId !== r.gameId)
+              conflict("Партия недоступна");
+            const record = await tx.game.findUniqueOrThrow({
+              where: { id: gameId },
+              select: { state: true },
+            });
+            const state = record.state as unknown as GameState;
+            if (state.step !== step)
+              conflict("Стол уже изменился. Проверьте ход.");
+            try {
+              apply(state, rules.parse(r.settings.rules), id, command);
+            } catch (e) {
+              if (e instanceof InvalidMove) conflict(e.message);
+              throw e;
+            }
+            await tx.game.update({ where: { id: gameId }, data: { state } });
+            break;
+          }
+          case "return":
+          case "finish-preview": {
+            if ((action === "finish-preview") !== (r.rulesetId === "preview"))
+              conflict("Неверный режим игры");
+            const { gameId } = z
+              .strictObject({ gameId: z.string().uuid() })
+              .parse(input);
+            if (waiting || gameId !== r.gameId)
+              conflict("Партия уже завершена");
+            await tx.game.update({
+              where: { id: gameId },
+              data: { status: "FINISHED", finishedAt: new Date() },
+            });
+            data.status = "WAITING";
+            reset = true;
+            break;
+          }
+        }
+      }
+      if (removed.length) Object.assign(data, await remove(tx, l, removed));
+      if (reset || removed.length)
+        await tx.lobbyPlayer.updateMany({
+          where: { lobbyId, isReady: true },
+          data: { isReady: false },
+        });
+      const updated = await tx.lobby.update({
+        where: { id: l.id },
+        data,
+        include,
+      });
+      const room = updated.status === "CLOSED" ? null : snapshot(updated);
+      const publicChanged =
+        (l.visibility === "PUBLIC" || updated.visibility === "PUBLIC") &&
+        (!!removed.length ||
+          !["ready", "seat", "presence", "move"].includes(action));
+      return { room, removed, reason, publicChanged };
+    },
+    { timeout: 15000, maxWait: 10000 },
+  );
+}

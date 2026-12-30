@@ -1,0 +1,360 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import { io } from "socket.io-client";
+import { database } from "./database";
+import { formats, modes, GameMode } from "../src/game/modes";
+import type { Room, User, Listing } from "../src/shared";
+import { presets } from "../src/game/rules";
+import type { View } from "../src/game/kozel";
+
+const options = (gameMode: GameMode = "DUEL") => ({
+  gameMode,
+  name: "Комната",
+  visibility: "PUBLIC",
+  rulesetId: "preview",
+  rulesetVersion: 1,
+  settings: {},
+});
+async function until(check: () => Promise<boolean>) {
+  for (let i = 0; i < 80; i++) {
+    if (await check()) return;
+    await delay(50);
+  }
+  assert.fail("Изменение не получено");
+}
+test("PostgreSQL, API и Socket.IO", { timeout: 90000 }, async (t) => {
+  const pg = await database();
+  const { db } = await import("../src/server/db");
+  const { api } = await import("../src/server/api");
+  const { realtime } = await import("../src/server/realtime");
+  const origin = "http://localhost:3000";
+  const http = createServer();
+  const hub = realtime(http, origin);
+  const handle = api(hub, origin);
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const address = http.address();
+  assert(address && typeof address !== "string");
+  const url = "http://127.0.0.1:" + address.port;
+  t.after(async () => {
+    await hub.close();
+    await db.$disconnect();
+    await pg.stop();
+  });
+  function call(
+    cookie: string,
+    path: string,
+    method = "GET",
+    data?: unknown,
+    source = origin,
+  ) {
+    return handle(
+      new Request(origin + "/api/" + path, {
+        method,
+        headers: { cookie, origin: source, "x-kozel": "1" },
+        body: JSON.stringify(data),
+      }),
+    );
+  }
+  async function expect<T = Room>(
+    res: Promise<Response>,
+    status = 200,
+  ): Promise<T> {
+    const response = await res;
+    const data = await response.json();
+    assert.equal(response.status, status, JSON.stringify(data));
+    return data;
+  }
+  async function guest(nickname: string) {
+    const response = await call("", "auth/guest", "POST", { nickname });
+    assert.equal(response.status, 201);
+    const header = response.headers.get("set-cookie")!;
+    assert.match(header, /HttpOnly/);
+    const cookie = header.split(";")[0];
+    const { id } = (await response.json()) as User;
+    const connect = async () => {
+      const socket = io(url, {
+        extraHeaders: { Cookie: cookie, Origin: origin },
+        transports: ["websocket"],
+        forceNew: true,
+        reconnection: false,
+      });
+      await new Promise<void>((ok, fail) =>
+        socket.once("connect", ok).once("connect_error", fail),
+      );
+      return socket;
+    };
+    const socket = await connect();
+    const request = (path: string, method?: string, input?: unknown) =>
+      call(cookie, path, method, input);
+    const cmd = (code: string, action: string, input?: unknown) =>
+      request(
+        (action === "finish-preview" ? "games/" : "lobbies/") +
+          code +
+          (action === "close" ? "" : "/" + action),
+        action === "close"
+          ? "DELETE"
+          : action === "settings"
+            ? "PATCH"
+            : "POST",
+        input,
+      );
+    const create = (input = options()) =>
+      expect(request("lobbies", "POST", input), 201);
+    return { request, cmd, create, socket, connect, id, cookie };
+  }
+  await t.test("Авторизация, валидация, CSRF, истечение сессии", async () => {
+    await expect(call("", "lobbies"), 401);
+    await expect(
+      call("", "auth/guest", "POST", { nickname: "aa" }, "https://example.org"),
+      403,
+    );
+    await expect(call("", "auth/guest", "POST", { nickname: "a\nb" }), 400);
+    const g = await guest("  Иван   Иванов ");
+    assert.equal(
+      (await expect<User>(g.request("auth/me"))).nickname,
+      "Иван Иванов",
+    );
+    assert.equal(
+      (await expect<User>(g.request("auth/me", "PATCH", { nickname: "Антон" })))
+        .nickname,
+      "Антон",
+    );
+    await db.session.updateMany({
+      where: { userId: g.id },
+      data: { expiresAt: new Date(0) },
+    });
+    await expect(g.request("auth/me"), 401);
+    g.socket.disconnect();
+  });
+  const a = await guest("Анна"),
+    b = await guest("Борис"),
+    c = await guest("Вера"),
+    d = await guest("Глеб"),
+    other = await guest("Даша");
+  const all = [a, b, c, d];
+  for (const mode of formats)
+    await t.test(
+      mode + " · вместимость, запуск, история и реванш",
+      async () => {
+        const r = await a.create(options(mode));
+        const code = r.code;
+        const group = all.slice(0, modes[mode].playerCount);
+        await expect(a.cmd(code, "start"), 409);
+        const listings = await expect<Listing[]>(b.request("lobbies"));
+        assert.equal(listings[0].code, code);
+        for (const p of group.slice(1)) await expect(p.cmd(code, "join"));
+        const full = await expect(a.request("lobbies/" + code));
+        assert.deepEqual(
+          full.players.map((p) => p.team),
+          mode === "TEAM_2V2" ? [1, 2, 1, 2] : group.map(() => null),
+        );
+        await expect(other.cmd(code, "join"), 409);
+        await expect(b.cmd(code, "start"), 403);
+        await expect(a.cmd(code, "start"), 409);
+        for (const p of group)
+          await expect(p.cmd(code, "ready", { isReady: true }));
+        const starts = await Promise.all([
+          a.cmd(code, "start"),
+          a.cmd(code, "start"),
+        ]);
+        assert.deepEqual(starts.map((s) => s.status).sort(), [200, 409]);
+        const game = await expect(b.request("games/" + code));
+        await expect(other.request("games/" + code), 403);
+        await expect(other.cmd(code, "join"), 409);
+        await expect(a.cmd(code, "settings", options()), 409);
+        await expect(b.cmd(code, "leave"), 409);
+        const finish = await expect(
+          a.cmd(code, "finish-preview", { gameId: game.gameId }),
+        );
+        assert(finish.players.every((p) => !p.isReady));
+        const record = await db.game.findUniqueOrThrow({
+          where: { id: game.gameId! },
+        });
+        assert.equal(record.status, "FINISHED");
+        await assert.rejects(
+          db.game.update({ where: { id: record.id }, data: { config: {} } }),
+          /Immutable game configuration/,
+        );
+        for (const p of group)
+          await expect(p.cmd(code, "ready", { isReady: true }));
+        const again = await expect(a.cmd(code, "start"));
+        assert.notEqual(again.gameId, game.gameId);
+        await expect(
+          a.cmd(code, "finish-preview", { gameId: game.gameId }),
+          409,
+        );
+        await expect(a.cmd(code, "finish-preview", { gameId: again.gameId }));
+        await expect(
+          a.cmd(code, "settings", {
+            ...options(),
+            gameMode: mode,
+            name: "Новое имя",
+          }),
+        );
+        assert.deepEqual(
+          (await db.game.findUniqueOrThrow({ where: { id: record.id } }))
+            .config,
+          record.config,
+        );
+        await expect(a.cmd(code, "close"));
+      },
+    );
+  await t.test("Пароль, смена мест, настроек и владельца", async () => {
+    const input = {
+      ...options("TEAM_2V2"),
+      visibility: "PRIVATE",
+      password: "секрет",
+    };
+    const r = await b.create(input);
+    assert(!JSON.stringify(r).includes("password"));
+    const code = r.code;
+    await expect(c.cmd("ABCDEF", "join"), 404);
+    assert.deepEqual(await expect(c.request("lobbies")), []);
+    await expect(c.cmd(code, "join", { password: "нет" }), 403);
+    await expect(c.cmd(code, "join", { password: input.password }));
+    await expect(c.cmd(code, "join"));
+    await expect(c.cmd(code, "seat", { seat: 0 }), 409);
+    await expect(c.cmd(code, "ready", { isReady: true }));
+    const renamed = await expect(
+      b.cmd(code, "settings", { ...input, name: "Клуб" }),
+    );
+    assert(renamed.players[1].isReady);
+    const moved = await expect(c.cmd(code, "seat", { seat: 3 }));
+    assert(!moved.players[1].isReady);
+    const compact = await expect(
+      b.cmd(code, "settings", options("FREE_FOR_ALL_3")),
+    );
+    assert.equal(compact.players[1].seat, 1);
+    await expect(d.cmd(code, "join"));
+    await expect(b.cmd(code, "settings", options()), 409);
+    await expect(c.cmd(code, "close"), 403);
+    await expect(b.cmd(code, "transfer-host", { userId: c.id }));
+    await expect(c.cmd(code, "kick", { userId: d.id }));
+    await expect(d.request("lobbies/" + code), 403);
+    await expect(c.cmd(code, "leave"));
+    assert.equal((await expect(b.request("lobbies/" + code))).hostId, b.id);
+    await expect(b.cmd(code, "leave"));
+  });
+  await t.test(
+    "Личные варианты, закрытая рука, проверка и конкуренция ходов",
+    async () => {
+      const variant = { ...presets[3], name: "Домашний" };
+      const { code } = await d.create({
+        ...options(),
+        rulesetId: "kozel",
+        settings: { rules: variant },
+      });
+      await expect(a.cmd(code, "join"));
+      await expect(a.request("presets", "POST", variant), 403);
+      await expect(d.request("presets", "POST", variant));
+      assert.deepEqual(await expect(a.request("presets")), []);
+      await expect(
+        a.cmd(code, "settings", {
+          ...options(),
+          rulesetId: "kozel",
+          settings: { rules: variant },
+        }),
+        403,
+      );
+      await expect(a.cmd(code, "ready", { isReady: true }));
+      await expect(d.cmd(code, "ready", { isReady: true }));
+      const started = await expect(d.cmd(code, "start"));
+      assert(!("play" in started));
+      const url = "games/" + code;
+      const read = async (p: typeof a) =>
+        (await expect<Room & { play: View }>(p.request(url))).play;
+      const hand = await read(d),
+        second = await read(a);
+      assert.equal(hand.hand.length, 4);
+      assert(!("hands" in second));
+      assert.equal(hand.stock, 24);
+      assert(!hand.hand.some((c) => second.hand.includes(c)));
+      const players = [d, a];
+      const actor = players[hand.turn],
+        opponent = players[1 - hand.turn];
+      const state = await read(actor);
+      const wrong = (await read(opponent)).hand[0];
+      const play = (p: typeof a, c: string) =>
+        p.request(url + "/move", "POST", {
+          gameId: started.gameId,
+          step: 0,
+          action: { type: "play", card: c },
+        });
+      await expect(play(opponent, wrong), 409);
+      await expect(play(actor, wrong), 409);
+      await expect(play(other, state.allowed[0]), 403);
+      await expect(
+        d.cmd(code, "finish-preview", { gameId: started.gameId }),
+        409,
+      );
+      const moves = await Promise.all([
+        play(actor, state.allowed[0]),
+        play(actor, state.allowed[0]),
+      ]);
+      assert.deepEqual(moves.map((v) => v.status).sort(), [200, 409]);
+      assert.equal((await read(opponent)).step, 1);
+      await expect(
+        a.request(url + "/return", "POST", { gameId: started.gameId }),
+        403,
+      );
+      await expect(
+        d.request(url + "/return", "POST", { gameId: started.gameId }),
+      );
+      await expect(d.cmd(code, "close"));
+    },
+  );
+  await t.test("Конкуренция за место и вход в разные комнаты", async () => {
+    const x = await c.create(),
+      y = await d.create({ ...options(), visibility: "UNLISTED" });
+    const both = await Promise.all([
+      a.cmd(x.code, "join"),
+      a.cmd(y.code, "join"),
+    ]);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+    const free = both[0].ok ? y : x;
+    const last = await Promise.all([
+      b.cmd(free.code, "join"),
+      other.cmd(free.code, "join"),
+    ]);
+    assert.deepEqual(last.map((r) => r.status).sort(), [200, 409]);
+    await expect(c.cmd(x.code, "close"));
+    await expect(d.cmd(y.code, "close"));
+  });
+  await t.test(
+    "Вкладки, события, отключение, восстановление и очистка после рестарта",
+    async () => {
+      const { code } = await b.create();
+      await expect(c.cmd(code, "join"));
+      const second = await b.connect();
+      const messages: Room[] = [];
+      c.socket.on("lobby:updated", (r) => messages.push(r));
+      const r = await expect(b.cmd(code, "ready", { isReady: true }));
+      await until(async () => messages.some((p) => p.revision === r.revision));
+      b.socket.disconnect();
+      await delay(120);
+      const room = () => expect(c.request("lobbies/" + code));
+      assert((await room()).players[0].online);
+      second.disconnect();
+      await until(async () => !(await room()).players[0].online);
+      const again = await b.connect();
+      await until(async () => (await room()).players[0].online);
+      assert((await room()).players[0].isReady);
+      assert.equal(messages.filter((p) => p.revision === r.revision).length, 1);
+      again.disconnect();
+      await until(async () => !(await room()).players[0].online);
+      await db.lobbyPlayer.update({
+        where: { userId: b.id },
+        data: { disconnectedAt: new Date(0) },
+      });
+      await hub.recover();
+      assert.equal((await room()).hostId, c.id);
+      await expect(c.cmd(code, "close"));
+      await expect(c.request("auth/logout", "POST"));
+      await expect(c.request("auth/me"), 401);
+    },
+  );
+});

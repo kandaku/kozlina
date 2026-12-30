@@ -1,0 +1,57 @@
+import { z } from "zod";
+import { config, GameConfig, Participant } from "./game/core";
+import type { GameMode } from "./game/modes";
+const clean = (max: number) =>
+  z
+    .string()
+    .max(256)
+    .regex(/^[^\p{Cc}\p{Cf}]*$/u)
+    .transform((v) => v.trim().replace(/ +/gu, " "))
+    .pipe(z.string().min(2).max(max));
+export const profile = z.strictObject({ nickname: clean(20) });
+export const roomCode = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-HJ-NP-Z2-9]{6}$/);
+export const privacy = {
+  PUBLIC: "Публичная",
+  UNLISTED: "По приглашению",
+  PRIVATE: "С паролем",
+};
+export const password = z.string().max(128).optional();
+export const options = config.safeExtend({
+  name: clean(48),
+  visibility: z.enum(["PUBLIC", "UNLISTED", "PRIVATE"]),
+  password,
+});
+export type Options = z.infer<typeof options>;
+export type User = { id: string; nickname: string };
+export type Player = Participant & { isReady: boolean; online: boolean };
+export type Room = GameConfig &
+  Pick<Options, "name" | "visibility"> & {
+    code: string;
+    hostId: string;
+    players: Player[];
+    revision: number;
+    status: "WAITING" | "PLAYING";
+    gameId: string | null;
+  };
+export type Listing = {
+  code: string;
+  name: string;
+  host: string;
+  gameMode: GameMode;
+  rulesetId: string;
+  count: number;
+  status: string;
+};
+export type Current = Pick<Room, "code" | "status"> | null;
+export type ApiError = { error: { message: string; code: string } };
+export interface Events {
+  "lobby:updated": (room: Room) => void;
+  "lobby:removed": (code: string, reason: string) => void;
+  "lobbies:updated": () => void;
+  "session:end": () => void;
+  "account:updated": () => void;
+}
