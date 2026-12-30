@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Козёл онлайн</title>
+  <defs>
+    <linearGradient id="felt" x2="0" y2="1">
+      <stop stop-color="#087560"/>
+      <stop offset="1" stop-color="#003a38"/>
+    </linearGradient>
+    <g id="side">
+      <path fill="#ffca54" d="M27 21Q26 10 13 4Q11 3 12 6Q18 14 17 21L21 24Z"/>
+      <path fill="#fff9e9" d="M22 26Q16 21 4 22Q6 35 19 35Z"/>
+      <path fill="#8ad6be" d="M10 26Q16 27 20 32Q14 32 10 26"/>
+    </g>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#felt)"/>
+  <use href="#side"/>
+  <use href="#side" transform="translate(64) scale(-1 1)"/>
+  <path fill="#9cdec9" d="M24 46L25 54L28 53L32 61L39 52L40 46Z"/>
+  <path fill="#fff9e9" d="M16 28L22 19Q32 15 42 19L48 28L42 42L41 49Q32 56 23 49L22 42Z"/>
+  <path fill="#003332" d="M20 29L29 32Q28 37 23 35Q20 34 20 29M44 29L35 32Q36 37 41 35Q44 34 44 29"/>
+  <path fill="#003332" d="M32 37C30 40 25 42 26 45Q27 48 31 46L29 49H35L33 46Q37 48 38 45C39 42 34 40 32 37"/>
+</svg>
