@@ -18,6 +18,29 @@ export function realtime(http: Http, origin: string) {
   const online = (id: string) =>
     !!io.sockets.adapter.rooms.get("user:" + id)?.size;
   const timers = new Map<string, NodeJS.Timeout>();
+  const turns = new Map<string, NodeJS.Timeout>();
+  function arm(code: string, deadline: number | null, retry = 0) {
+    clearTimeout(turns.get(code));
+    turns.delete(code);
+    if (stopped || !deadline) return;
+    turns.set(
+      code,
+      setTimeout(
+        async () => {
+          turns.delete(code);
+          if (Date.now() < deadline) return arm(code, deadline);
+          try {
+            const c = await change(code, "", "tick", deadline, online);
+            if (c) publish(code, c);
+          } catch (e) {
+            if (!(e instanceof Fault) && !turns.has(code))
+              arm(code, deadline, 2000);
+          }
+        },
+        Math.max(retry, deadline - Date.now()),
+      ),
+    );
+  }
   const versions = new Map<string, number>();
   let stopped = false;
   function schedule(code: string, ms: number) {
@@ -40,6 +63,7 @@ export function realtime(http: Http, origin: string) {
     }
     const r = c.room;
     if (!r) {
+      arm(code, null);
       io.in(channel).socketsLeave(channel);
       clearTimeout(timers.get(code));
       timers.delete(code);
@@ -48,6 +72,7 @@ export function realtime(http: Http, origin: string) {
     }
     if ((versions.get(code) ?? 0) > r.revision) return;
     versions.set(code, r.revision);
+    arm(code, r.deadline);
     const allowed = new Set(r.players.map((p) => p.id));
     for (const sid of io.sockets.adapter.rooms.get(channel) ?? []) {
       const socket = io.sockets.sockets.get(sid);
@@ -58,7 +83,8 @@ export function realtime(http: Http, origin: string) {
     if (
       r.players.some(
         (p) =>
-          online(p.id) !== p.online || (!p.online && r.status === "WAITING"),
+          !p.isBot &&
+          (online(p.id) !== p.online || (!p.online && r.status === "WAITING")),
       )
     )
       schedule(code, 1000);
@@ -143,7 +169,7 @@ export function realtime(http: Http, origin: string) {
   async function recover() {
     try {
       await db.lobbyPlayer.updateMany({
-        where: { disconnectedAt: null },
+        where: { disconnectedAt: null, isBot: false },
         data: { disconnectedAt: new Date() },
       });
       const rooms = await db.lobby.findMany({
@@ -151,6 +177,13 @@ export function realtime(http: Http, origin: string) {
         select: { code: true },
       });
       for (const { code } of rooms) await reconcile(code);
+      const active = await db.game.findMany({
+        where: { status: "PLAYING", deadline: { not: null } },
+        select: { deadline: true, lobby: { select: { code: true } } },
+      });
+      for (const game of active)
+        if (!turns.has(game.lobby.code))
+          arm(game.lobby.code, game.deadline!.getTime());
       await db.session.deleteMany({
         where: { expiresAt: { lte: new Date() } },
       });
@@ -175,6 +208,7 @@ export function realtime(http: Http, origin: string) {
       stopped = true;
       clearInterval(cleanup);
       for (const t of timers.values()) clearTimeout(t);
+      for (const t of turns.values()) clearTimeout(t);
       await io.close();
     },
   };

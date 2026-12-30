@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, type RefObject } from "react";
 import type { View, Move } from "../game/kozel";
 import { Card, comparable, rank, rules, suit, suits } from "../game/rules";
 import type { Room } from "../shared";
@@ -10,6 +10,108 @@ function Face({ c }: { c: Card }) {
       <b>{rank(c)}</b>
       <span>{suit(c)}</span>
     </span>
+  );
+}
+function Clock({ until, limit }: { until: number; limit: number }) {
+  const remaining = () => Math.max(0, until - Date.now());
+  const [ms, set] = useState(remaining);
+  useEffect(() => {
+    const timer = setInterval(() => set(Math.max(0, until - Date.now())), 150);
+    return () => clearInterval(timer);
+  }, [until]);
+  return (
+    <div className={"turnclock" + (ms <= 5000 ? " urgent" : "")} role="timer">
+      <progress value={ms} max={limit * 1000} />
+      <b>{Math.ceil(ms / 1000)} с</b>
+    </div>
+  );
+}
+type Drag = {
+  card: Card;
+  pointer: number;
+  x: number;
+  y: number;
+  inside: boolean;
+};
+function Hand({
+  cards,
+  allowed,
+  table,
+  play,
+  trump,
+}: {
+  cards: Card[];
+  allowed: Card[];
+  table: RefObject<HTMLDivElement | null>;
+  play: (c: Card) => void;
+  trump: (c: Card) => boolean;
+}) {
+  const [drag, set] = useState<Drag | null>(null);
+  function hit(x: number, y: number) {
+    const rect = table.current?.getBoundingClientRect();
+    return (
+      !!rect &&
+      x >= rect.left &&
+      x <= rect.right &&
+      y >= rect.top &&
+      y <= rect.bottom
+    );
+  }
+  return (
+    <div className="hand" data-drop={drag?.inside}>
+      {cards.map((c) => (
+        <button
+          type="button"
+          className={"playingcard" + (drag?.card === c ? " lifted" : "")}
+          key={c}
+          aria-label={"Сыграть " + c}
+          disabled={!allowed.includes(c)}
+          data-trump={trump(c)}
+          onContextMenu={(e) => e.preventDefault()}
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0 || drag) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            set({
+              pointer: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+              card: c,
+              inside: false,
+            });
+          }}
+          onPointerMove={(e) => {
+            if (drag?.pointer === e.pointerId)
+              set({
+                ...drag,
+                x: e.clientX,
+                y: e.clientY,
+                inside: hit(e.clientX, e.clientY),
+              });
+          }}
+          onPointerUp={(e) => {
+            if (drag?.pointer !== e.pointerId) return;
+            set(null);
+            if (allowed.includes(c) && hit(e.clientX, e.clientY)) play(c);
+          }}
+          onPointerCancel={() => set(null)}
+          onLostPointerCapture={() => set(null)}
+          onClick={(e) => {
+            if (e.detail === 0) play(c);
+          }}
+        >
+          <Face c={c} />
+        </button>
+      ))}
+      {drag && (
+        <div
+          aria-hidden
+          className="dragghost"
+          style={{ left: drag.x, top: drag.y }}
+        >
+          <Face c={drag.card} />
+        </div>
+      )}
+    </div>
   );
 }
 export default function Match({
@@ -25,7 +127,12 @@ export default function Match({
   exit: () => void;
   host: boolean;
 }) {
-  const [state, set] = useState<{ play: View; revision: number }>();
+  const [state, set] = useState<{
+    play: View;
+    revision: number;
+    until: number | null;
+  }>();
+  const table = useRef<HTMLDivElement>(null);
   const [retry, refresh] = useState(0);
   const [error, fail] = useState(false);
   const { code, revision, gameId } = room;
@@ -40,7 +147,12 @@ export default function Match({
         const data = await res.json();
         if (data.gameId !== gameId || !data.play) throw Error();
         if (!controller.signal.aborted) {
-          set(data);
+          set({
+            ...data,
+            until: data.deadline
+              ? Date.now() + data.deadline - data.serverTime
+              : null,
+          });
           fail(false);
         }
       })
@@ -140,7 +252,7 @@ export default function Match({
         </div>
       ) : (
         <>
-          <div className="arena">
+          <div className="arena" ref={table}>
             <div className="opponents">
               {Array.from({ length: room.players.length - 1 }, (_, i) => {
                 const seat = (g.seat + i + 1) % room.players.length,
@@ -172,6 +284,15 @@ export default function Match({
                   ? "Ваш ход"
                   : "Ходит " + player(g.turn).nickname}
             </h2>
+            {state.until &&
+              room.settings.turnTimeLimit &&
+              !player(g.turn).isBot && (
+                <Clock
+                  key={g.step}
+                  until={state.until}
+                  limit={room.settings.turnTimeLimit}
+                />
+              )}
             {g.phase === "choose" && mine ? (
               <div className="actions">
                 {suits.map((trump) => (
@@ -209,25 +330,22 @@ export default function Match({
             </b>
             <small>
               {mine && g.phase === "play"
-                ? "Выберите светлую карту"
+                ? "Перетащите карту на стол"
                 : "Ваша рука"}
             </small>
           </div>
-          <div className="hand">
-            {sorted.map((c) => (
-              <button
-                className="playingcard"
-                aria-label={"Сыграть " + c}
-                key={c}
-                disabled={busy || !g.allowed.includes(c)}
-                data-trump={strong(c).group === "trump"}
-                onClick={() => move({ type: "play", card: c })}
-              >
-                <Face c={c} />
-              </button>
-            ))}
-          </div>
+          <Hand
+            key={g.step}
+            cards={sorted}
+            allowed={busy ? [] : g.allowed}
+            table={table}
+            play={(card) => move({ type: "play", card })}
+            trump={(c) => strong(c).group === "trump"}
+          />
         </>
+      )}
+      {g.autoSeat !== null && (
+        <small>Время вышло · автоход за {player(g.autoSeat).nickname}</small>
       )}
       {last && (
         <div className="last">

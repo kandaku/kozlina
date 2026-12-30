@@ -19,7 +19,7 @@ export interface Engine<State, Public, Personal, Action, Rules> {
 export const kozel = { id: "kozel", name: "Козёл", formats, version: 1, rules };
 export const rulesets = [kozel, preview];
 const baseSettings = z.strictObject({
-  turnTimeLimit: z.null().default(null),
+  turnTimeLimit: z.number().int().min(5).max(180).nullable().default(null),
   reconnectTimeout: z.number().int().min(30).max(600).default(120),
   rules: z.record(z.string(), z.json()).default({}),
 });

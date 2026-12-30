@@ -284,3 +284,191 @@ button.playingcard:enabled:hover {
     font-size: 13px;
   }
 }
+.botbar {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 6px auto 16px;
+}
+.botbar select {
+  width: auto;
+  max-width: 45%;
+}
+.botbar button {
+  color: var(--gold);
+}
+.turnclock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  color: #ffdfa4;
+}
+.turnclock progress {
+  height: 8px;
+  width: min(55%, 260px);
+  accent-color: currentColor;
+}
+.turnclock.urgent {
+  color: #ff9b83;
+}
+.turnclock b {
+  width: 50px;
+}
+button.playingcard:enabled {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+button.playingcard.lifted {
+  opacity: 0.22;
+}
+.dragghost {
+  position: fixed;
+  pointer-events: none;
+  z-index: 20;
+  transform: translate(-50%, -75%) rotate(-7deg) scale(1.13);
+  filter: drop-shadow(0 10px 10px #0006);
+}
+.match:has(.dragghost) .arena {
+  outline: 2px dashed var(--gold);
+  outline-offset: 3px;
+}
+.match:has(.hand[data-drop="true"]) .arena {
+  outline: 3px solid #9af9be;
+  box-shadow: inset 0 0 50px #69e28d66;
+}
+body:has(.dragghost) {
+  cursor: grabbing;
+  user-select: none;
+}
+@media (max-width: 650px), (max-height: 520px) {
+  main {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+  input,
+  select,
+  .join input {
+    font-size: 16px;
+  }
+  .modal {
+    max-height: 94dvh;
+    overscroll-behavior: contain;
+  }
+  .shade {
+    padding: 8px;
+  }
+  .modal form > button.primary {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+  .row > button {
+    max-width: 62%;
+  }
+  .match {
+    gap: 7px;
+  }
+  body:has(.match) header {
+    margin-bottom: 5px;
+  }
+  body:has(.match) header .row {
+    height: 52px;
+  }
+  body:has(.match) .roomTitle {
+    margin: 0;
+  }
+  body:has(.match) .roomTitle h1 {
+    font-size: 19px;
+    margin: 4px 0;
+  }
+  body:has(.match) .roomTitle small {
+    display: none;
+  }
+  body:has(.match) main > .row {
+    position: absolute;
+    top: 56px;
+    z-index: 1;
+  }
+  body:has(.match) main > .row button {
+    max-width: none;
+    padding: 6px;
+    font-size: 12px;
+  }
+  body:has(.match) .roomTitle {
+    padding-left: 94px;
+    min-height: 32px;
+    display: grid;
+    align-items: center;
+  }
+  .match .hand {
+    gap: 7px;
+  }
+  .match .face {
+    width: clamp(41px, 13vw, 56px);
+    height: clamp(61px, 18vw, 82px);
+  }
+  .match .trick {
+    min-height: 85px;
+  }
+  .arena h2 {
+    margin: 5px 0;
+  }
+  .arena {
+    padding: 8px;
+  }
+  .scoreboard {
+    gap: 5px;
+  }
+  .scoreboard > div {
+    padding: 5px 8px;
+  }
+  .table {
+    height: clamp(290px, 42dvh, 365px);
+  }
+  .seat {
+    max-width: 36%;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+  .botbar button {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .match:has(.arena) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+  }
+  .match .arena {
+    grid-column: 1;
+    grid-row: 1/5;
+    position: sticky;
+    top: 4px;
+  }
+  .match .hand,
+  .match .scoreboard,
+  .match .roundline,
+  .match > .row {
+    grid-column: 2;
+  }
+  .match .face {
+    width: 39px;
+    height: 53px;
+    font-size: 15px;
+    padding: 4px;
+  }
+  .match .face span {
+    font-size: 23px;
+  }
+  .match .summary,
+  .match .last {
+    grid-column: 1/-1;
+  }
+}

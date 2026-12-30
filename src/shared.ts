@@ -27,7 +27,11 @@ export const options = config.safeExtend({
 });
 export type Options = z.infer<typeof options>;
 export type User = { id: string; nickname: string };
-export type Player = Participant & { isReady: boolean; online: boolean };
+export type Player = Participant & {
+  isReady: boolean;
+  online: boolean;
+  isBot: boolean;
+};
 export type Room = GameConfig &
   Pick<Options, "name" | "visibility"> & {
     code: string;
@@ -36,6 +40,7 @@ export type Room = GameConfig &
     revision: number;
     status: "WAITING" | "PLAYING";
     gameId: string | null;
+    deadline: number | null;
   };
 export type Listing = {
   code: string;

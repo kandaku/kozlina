@@ -307,6 +307,42 @@ test("PostgreSQL, API и Socket.IO", { timeout: 90000 }, async (t) => {
       await expect(d.cmd(code, "close"));
     },
   );
+  await t.test("Таймер, места ботов, передача прав и закрытие", async () => {
+    const { code } = await d.create({
+      ...options("TEAM_2V2"),
+      rulesetId: "kozel",
+      settings: { turnTimeLimit: 5, rules: presets[0] },
+    });
+    const room = await expect(d.cmd(code, "bot", { seat: 1 }));
+    const bot = room.players.find((p) => p.isBot)!;
+    assert(bot.online && bot.isReady);
+    await expect(b.cmd(code, "join"));
+    await expect(b.cmd(code, "bot", { seat: 3 }), 403);
+    await expect(d.cmd(code, "transfer-host", { userId: bot.id }), 409);
+    await expect(d.cmd(code, "bot", { seat: 3 }));
+    for (const p of [b, d])
+      await expect(p.cmd(code, "ready", { isReady: true }));
+    const started = await expect(d.cmd(code, "start"));
+    assert(started.deadline);
+    const game = () =>
+      expect<Room & { play: View }>(b.request("games/" + code));
+    await db.game.update({
+      where: { id: started.gameId! },
+      data: { deadline: new Date(Date.now() - 100) },
+    });
+    await hub.recover();
+    await until(async () => (await game()).play.step >= 1);
+    const after = await expect(
+      d.request("games/" + code + "/return", "POST", {
+        gameId: started.gameId,
+      }),
+    );
+    assert.equal(after.deadline, null);
+    await expect(d.cmd(code, "leave"));
+    assert.equal((await expect(b.request("lobbies/" + code))).hostId, b.id);
+    await expect(b.cmd(code, "leave"));
+    assert.equal(await db.user.findUnique({ where: { id: bot.id } }), null);
+  });
   await t.test("Конкуренция за место и вход в разные комнаты", async () => {
     const x = await c.create(),
       y = await d.create({ ...options(), visibility: "UNLISTED" });

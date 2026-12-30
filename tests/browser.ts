@@ -37,7 +37,12 @@ async function smoke() {
     });
     try {
       const a = await browser.newPage(),
-        b = await browser.newPage({ viewport: { width: 375, height: 812 } });
+        b = await browser.newPage({
+          viewport: { width: 375, height: 812 },
+          isMobile: true,
+          hasTouch: true,
+        });
+      const touch = await b.context().newCDPSession(b);
       async function login(p: Page, path: string, name: string) {
         p.on("pageerror", console.error);
         p.setDefaultTimeout(12000);
@@ -86,7 +91,34 @@ async function smoke() {
         const actor = (await a.getByText("Ваш ход", { exact: true }).count())
           ? a
           : b;
-        await actor.locator(".playingcard:enabled").first().click();
+        const card = actor.locator(".playingcard:enabled").first();
+        await card.waitFor();
+        if (i === 0) {
+          await card.click();
+          await delay(250);
+          assert(await actor.locator(selector).count());
+        }
+        if (actor === a) await card.dragTo(a.locator(".arena"));
+        else {
+          await card.scrollIntoViewIfNeeded();
+          const start = await card.boundingBox(),
+            end = await b.locator(".arena").boundingBox();
+          assert(start && end);
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: [{ x: start.x + 18, y: start.y + 20 }],
+          });
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [
+              { x: end.x + end.width / 2, y: end.y + end.height / 2 },
+            ],
+          });
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+        }
       };
       await step(0);
       await b.locator('.match[data-step="1"]').waitFor();
@@ -105,6 +137,8 @@ async function smoke() {
       }
       await b.reload();
       await b.locator('.match[data-step="1"]').waitFor();
+      if (process.env.CAPTURE_MOBILE)
+        await b.screenshot({ path: ".test-mobile.png", fullPage: true });
       assert(
         await b.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -137,6 +171,22 @@ async function smoke() {
       await b.waitForURL("**/lobby/" + code);
       await click(a, "Закрыть комнату");
       await click(a, "Подтвердить");
+      await b.waitForURL(url + "/");
+      await click(b, "Создать лобби");
+      await b.getByRole("dialog").getByText("1×1", { exact: true }).click();
+      await b.getByLabel("Таймер хода").selectOption("5");
+      await click(b, "Создать лобби");
+      await click(b, "Добавить бота");
+      await b.getByText("Бот Лис", { exact: false }).first().waitFor();
+      if (process.env.CAPTURE_MOBILE)
+        await b.screenshot({ path: ".test-lobby.png", fullPage: true });
+      await click(b, "Я готов");
+      await click(b, "Начать игру");
+      await b.locator('.match[data-step="2"]').waitFor();
+      await click(b, "Прервать партию");
+      await click(b, "Подтвердить");
+      await click(b, "Закрыть комнату");
+      await click(b, "Подтвердить");
       await b.waitForURL(url + "/");
       console.log("Два браузерных контекста: OK");
     } finally {

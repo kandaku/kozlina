@@ -41,7 +41,8 @@ export default function Settings({
           password:
             visibility === "PRIVATE" ? String(f.get("password")) : undefined,
           settings: {
-            turnTimeLimit: null,
+            turnTimeLimit:
+              kind === "kozel" ? Number(f.get("turn")) || null : null,
             reconnectTimeout: Number(f.get("timeout")),
             rules: kind === "kozel" ? variant : {},
           },
@@ -139,6 +140,24 @@ export default function Settings({
                 : ""
             }
           />
+        </label>
+      )}
+      {kind === "kozel" && (
+        <label>
+          Таймер хода
+          <select
+            name="turn"
+            defaultValue={room ? (room.settings.turnTimeLimit ?? 0) : 30}
+          >
+            {[0, 5, 10, 15, 30, 45, 60, 90, 120, 180].map((n) => (
+              <option key={n} value={n}>
+                {n ? n + " с" : "Без таймера"}
+              </option>
+            ))}
+          </select>
+          <small>
+            По истечении времени сервер сам выберет карту или козырь.
+          </small>
         </label>
       )}
       {kind === "kozel" && (

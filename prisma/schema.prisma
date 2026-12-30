@@ -84,6 +84,7 @@ model LobbyPlayer {
   user           User      @relation(fields: [userId], references: [id])
   seat           Int
   isReady        Boolean   @default(false)
+  isBot          Boolean   @default(false)
   joinedAt       DateTime  @default(now())
   disconnectedAt DateTime? @default(now())
 
@@ -104,6 +105,7 @@ model Game {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
   finishedAt     DateTime?
+  deadline       DateTime?
 
   @@index([lobbyId, createdAt])
 }

@@ -61,7 +61,7 @@ export default function Table({
             ) : (
               <>
                 <Plus size={18} />
-                Сесть
+                Сесть · {seat + 1}
               </>
             )}
           </button>

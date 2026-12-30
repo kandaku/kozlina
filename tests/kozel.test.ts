@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { apply, initial, InvalidMove, legal, view } from "../src/game/kozel";
 import { rules, presets, suits, Rules } from "../src/game/rules";
 import { formats, GameMode, modes, team } from "../src/game/modes";
+import { decide } from "../src/game/bot";
 const players = (mode: GameMode) =>
   Array.from({ length: modes[mode].playerCount }, (_, seat) => ({
     id: String(seat),
@@ -10,6 +11,47 @@ const players = (mode: GameMode) =>
     team: team(mode, seat),
     seat,
   }));
+test("Бот берёт ценную взятку и отдаёт очки союзнику", () => {
+  const r = presets[0];
+  const state = initial(players("TEAM_2V2"), r);
+  state.turn = 0;
+  state.trick = [
+    { seat: 3, card: "Т♥" },
+    { seat: 2, card: "7♥" },
+    { seat: 1, card: "10♥" },
+  ];
+  state.hands[0] = ["Т♦", "7♣"];
+  const choose = () =>
+    decide(
+      view(state, r, "0"),
+      r,
+      state.sides,
+      state.trick.map((p) => p.card),
+    );
+  assert.deepEqual(choose(), { type: "play", card: "7♣" });
+  state.trick[1].card = "Д♣";
+  assert.deepEqual(choose(), { type: "play", card: "Т♦" });
+});
+test("Боты доигрывают все форматы с заказом и добором", () => {
+  for (const mode of formats) {
+    const r: Rules = {
+      ...presets[3],
+      trump: "order",
+      force: true,
+      beat: true,
+      protectPartner: true,
+    };
+    const s = initial(players(mode), r);
+    while (s.phase === "play" || s.phase === "choose") {
+      const actor = s.ids[s.turn];
+      apply(s, r, actor, decide(view(s, r, actor), r, s.sides, s.played ?? []));
+    }
+    assert.equal(
+      s.points.reduce((a, b) => a + b),
+      120,
+    );
+  }
+});
 for (const mode of formats)
   test(mode + " · полноценные партии по четырём вариантам", () => {
     for (const r of presets) {

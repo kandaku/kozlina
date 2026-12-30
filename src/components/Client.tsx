@@ -26,6 +26,7 @@ import { rulesets } from "../game/core";
 import Home, { Cards } from "./Home";
 import Settings from "./Settings";
 import Table from "./Table";
+import { Bot } from "lucide-react";
 import Match from "./Match";
 import { Summary } from "./Variants";
 import { rules } from "../game/rules";
@@ -378,6 +379,10 @@ export default function Client() {
                     {r.players.length}/{modes[r.gameMode].playerCount} ·{" "}
                     {privacy[r.visibility]} · Переподключение{" "}
                     {r.settings.reconnectTimeout} с
+                    {r.rulesetId === "kozel" &&
+                      (r.settings.turnTimeLimit
+                        ? " · Ход " + r.settings.turnTimeLimit + " с"
+                        : " · Без таймера")}
                   </small>
                 </div>
                 {!playing && (
@@ -425,6 +430,44 @@ export default function Client() {
                         open("player");
                       }}
                     />
+                    {!playing &&
+                      host &&
+                      r.rulesetId === "kozel" &&
+                      r.players.length < modes[r.gameMode].playerCount && (
+                        <form
+                          className="botbar"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            send("bot", {
+                              seat: Number(
+                                new FormData(e.currentTarget).get("seat"),
+                              ),
+                            });
+                          }}
+                        >
+                          <select name="seat" aria-label="Место бота">
+                            {Array.from(
+                              { length: modes[r.gameMode].playerCount },
+                              (_, i) => i,
+                            )
+                              .filter(
+                                (i) => !r.players.some((p) => p.seat === i),
+                              )
+                              .map((i) => (
+                                <option key={i} value={i}>
+                                  Место {i + 1}
+                                  {r.gameMode === "TEAM_2V2"
+                                    ? " · К" + ((i % 2) + 1)
+                                    : ""}
+                                </option>
+                              ))}
+                          </select>
+                          <button>
+                            <Bot size={18} />
+                            Добавить бота
+                          </button>
+                        </form>
+                      )}
                     {r.rulesetId === "preview" && (
                       <small className="hint">
                         Проверка соединения без карт
@@ -575,17 +618,19 @@ export default function Client() {
             {modal === "player" && target && (
               <>
                 <h2>{target.nickname}</h2>
-                <button
-                  onClick={() =>
-                    confirm(
-                      "Передать права владельца",
-                      "transfer-host",
-                      target.id,
-                    )
-                  }
-                >
-                  Передать права владельца
-                </button>
+                {!target.isBot && (
+                  <button
+                    onClick={() =>
+                      confirm(
+                        "Передать права владельца",
+                        "transfer-host",
+                        target.id,
+                      )
+                    }
+                  >
+                    Передать права владельца
+                  </button>
+                )}
                 <button
                   className="danger"
                   onClick={() => confirm("Исключить игрока", "kick", target.id)}

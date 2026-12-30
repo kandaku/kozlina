@@ -1,0 +1,78 @@
+import { best, legal, stronger, type Move, type View } from "./kozel";
+import { Card, Rules, Suit, comparable, deck, rank, suits } from "./rules";
+
+// Only public plays, team assignments and the acting player's own projection are available.
+export function decide(
+  g: View,
+  r: Rules,
+  sides: number[],
+  played: Card[],
+): Move {
+  const cost = (c: Card) => r.values[rank(c)];
+  const strength = (c: Card, trump: Suit | null) => {
+    const { group, power } = comparable(r, c, trump);
+    return (
+      (group === "trump" ? 12 : 0) + (power > 10 ? 10 + power / 10 : power)
+    );
+  };
+  if (g.phase === "choose") {
+    const value = (t: Suit) =>
+      g.hand.reduce(
+        (v, c) =>
+          v +
+          (comparable(r, c, t).group === "trump"
+            ? strength(c, t) + cost(c)
+            : 0),
+        0,
+      );
+    return {
+      type: "choose",
+      trump: suits.reduce((a, b) => (value(a) > value(b) ? a : b)),
+    };
+  }
+  if (g.allowed.length === 1) return { type: "play", card: g.allowed[0] };
+  const n = sides.length;
+  const unseen = deck(r.size).filter(
+    (c) => !played.includes(c) && !g.hand.includes(c),
+  );
+  const scores = g.allowed.map(() => 0);
+  const trials = g.trick.length === n - 1 ? 1 : 40;
+  for (let sample = 0; sample < trials; sample++) {
+    // Compare candidates against identical sampled hands, never the real deal.
+    const pool = [...unseen];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const hands = g.counts.map((count, i) =>
+      i === g.seat ? g.hand : pool.splice(0, count),
+    );
+    g.allowed.forEach((card, index) => {
+      const trick = [...g.trick, { seat: g.seat, card }];
+      let turn = g.seat;
+      while (trick.length < n) {
+        turn = (turn + n + (r.clockwise ? -1 : 1)) % n;
+        const board = { ...g, turn, trick, hands, sides };
+        const top = best(board, r);
+        const ally = sides[top.seat] === sides[turn];
+        const utility = (c: Card) => {
+          const win = stronger(c, top.card, g, r);
+          return (
+            (win && !ally ? 100 : 0) +
+            (ally || win ? 1 : -1) * cost(c) -
+            strength(c, g.trump) * 0.35
+          );
+        };
+        const reply = legal(board, r, turn).reduce((a, b) =>
+          utility(a) > utility(b) ? a : b,
+        );
+        trick.push({ seat: turn, card: reply });
+      }
+      const ours =
+        sides[best({ trick, trump: g.trump }, r).seat] === sides[g.seat];
+      const value = trick.reduce((v, p) => v + cost(p.card), 2);
+      scores[index] += (ours ? value : -value) - strength(card, g.trump) * 0.25;
+    });
+  }
+  return { type: "play", card: g.allowed[scores.indexOf(Math.max(...scores))] };
+}

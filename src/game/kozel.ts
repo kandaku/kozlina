@@ -28,6 +28,8 @@ type Result = {
   draw: boolean;
 };
 type State = {
+  played?: Card[];
+  autoSeat?: number | null;
   ids: string[];
   sides: number[];
   hands: Card[][];
@@ -53,6 +55,8 @@ function next(s: State, seat: number, r: Rules) {
   return (seat + (r.clockwise ? -1 : 1) + n) % n;
 }
 function deal(s: State, r: Rules) {
+  s.played = [];
+  s.autoSeat = null;
   const n = s.ids.length;
   const cards = deck(r.size);
   // For 32 cards at a three-seat table, remove two lowest-value cards before shuffling.
@@ -128,15 +132,19 @@ export function initial(players: Participant[], rules: Rules): State {
     rules,
   );
 }
-function stronger(a: Card, b: Card, s: State, r: Rules) {
+export function stronger(a: Card, b: Card, s: Pick<State, "trump">, r: Rules) {
   const A = comparable(r, a, s.trump),
     B = comparable(r, b, s.trump);
   return A.group === B.group ? A.power > B.power : A.group === "trump";
 }
-function best(s: State, r: Rules) {
+export function best(s: Pick<State, "trump" | "trick">, r: Rules) {
   return s.trick.reduce((a, b) => (stronger(b.card, a.card, s, r) ? b : a));
 }
-export function legal(s: State, r: Rules, seat: number) {
+export function legal(
+  s: Pick<State, "phase" | "turn" | "trump" | "trick" | "hands" | "sides">,
+  r: Rules,
+  seat: number,
+) {
   if (s.phase !== "play" || seat !== s.turn) return [];
   const group = (c: Card) => comparable(r, c, s.trump).group;
   const hand = s.hands[seat];
@@ -212,6 +220,7 @@ export function apply(s: State, r: Rules, id: string, action: Move) {
     throw new InvalidMove("Этой картой нельзя ходить");
   s.step++;
   s.hands[seat].splice(s.hands[seat].indexOf(action.card), 1);
+  (s.played ??= []).push(action.card);
   s.trick.push({ seat, card: action.card });
   s.turn = next(s, seat, r);
   if (s.trick.length < s.ids.length) return s;
@@ -270,6 +279,7 @@ export function view(s: State, r: Rules, id: string) {
     double,
     seat,
     counts: s.hands.map((h) => h.length),
+    autoSeat: s.autoSeat ?? null,
     stock: s.stock.length,
     hand: s.hands[seat],
     allowed: legal(s, r, seat),

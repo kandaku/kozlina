@@ -6,6 +6,7 @@ import { matches, protect } from "./auth";
 import { config } from "../game/core";
 import { preview } from "../game/preview";
 import { rules } from "../game/rules";
+import { decide } from "../game/bot";
 import {
   initial,
   apply,
@@ -24,7 +25,7 @@ const include = {
     include: { user: { select: { nickname: true } } },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
   },
-  games: { where: { status: "PLAYING" }, select: { id: true } },
+  games: { where: { status: "PLAYING" }, select: { id: true, deadline: true } },
 } satisfies Prisma.LobbyInclude;
 type Lobby = Prisma.LobbyGetPayload<{ include: typeof include }>;
 type Tx = Prisma.TransactionClient;
@@ -70,12 +71,14 @@ export function snapshot(l: Lobby): Room {
     status,
     revision,
     gameId: l.games[0]?.id ?? null,
+    deadline: l.games[0]?.deadline?.getTime() ?? null,
     players: l.players.map((p) => ({
       id: p.userId,
       nickname: p.user.nickname,
       seat: p.seat,
       isReady: p.isReady,
-      online: !p.disconnectedAt,
+      isBot: p.isBot,
+      online: p.isBot || !p.disconnectedAt,
       team: team(validated.gameMode, p.seat),
     })),
   };
@@ -95,6 +98,7 @@ export async function read(code: string, id: string, game = false) {
     if (record?.status !== "PLAYING") conflict("Партия завершена");
     return {
       ...r,
+      serverTime: Date.now(),
       play: view(
         record.state as unknown as GameState,
         rules.parse(r.settings.rules),
@@ -169,6 +173,7 @@ export async function create(id: string, input: unknown, online: Presence) {
   conflict("Не удалось подобрать код. Попробуйте ещё раз");
 }
 export const commands = [
+  "bot",
   "join",
   "ready",
   "seat",
@@ -182,7 +187,8 @@ export const commands = [
   "move",
   "return",
 ] as const;
-export type Command = (typeof commands)[number] | "presence" | "rename";
+export type Command =
+  (typeof commands)[number] | "presence" | "rename" | "tick";
 export type Change = {
   room: Room | null;
   removed: string[];
@@ -197,18 +203,69 @@ function canStart(r: Room, online: Presence) {
   const seats = new Set(r.players.map((p) => p.seat));
   for (let i = 0; i < mode.playerCount; i++)
     if (!seats.has(i)) conflict("Проверьте рассадку игроков");
-  if (r.players.some((p) => !p.online || !online(p.id)))
+  if (r.players.some((p) => !p.isBot && (!p.online || !online(p.id))))
     conflict("Не все игроки подключены");
   if (r.players.some((p) => !p.isReady)) conflict("Не все игроки готовы");
 }
 async function remove(tx: Tx, l: Lobby, ids: string[]) {
-  const remaining = l.players.filter((p) => !ids.includes(p.userId));
+  const remaining = l.players.filter(
+    (p) => !p.isBot && !ids.includes(p.userId),
+  );
+  const bots = l.players
+    .filter((p) => p.isBot && (!remaining.length || ids.includes(p.userId)))
+    .map((p) => p.userId);
   await tx.lobbyPlayer.deleteMany({
-    where: { lobbyId: l.id, userId: { in: ids } },
+    where: { lobbyId: l.id, userId: { in: [...ids, ...bots] } },
   });
+  if (bots.length) await tx.user.deleteMany({ where: { id: { in: bots } } });
   if (!remaining.length) return { status: "CLOSED" as const };
   if (ids.includes(l.hostId)) return { hostId: remaining[0].userId };
   return {};
+}
+function deadline(s: GameState, r: Room) {
+  if (s.phase !== "play" && s.phase !== "choose") return null;
+  const bot = r.players.some((p) => p.seat === s.turn && p.isBot);
+  const delay = bot ? 1200 : (r.settings.turnTimeLimit ?? 0) * 1000;
+  return delay ? new Date(Date.now() + delay) : null;
+}
+async function advance(
+  tx: Tx,
+  r: Room,
+  id: string,
+  input: unknown,
+  step?: number,
+) {
+  const automatic = step === undefined;
+  const gameId = r.gameId!;
+  const record = await tx.game.findUniqueOrThrow({
+    where: { id: gameId },
+    select: { state: true },
+  });
+  const state = record.state as unknown as GameState;
+  if (!automatic && state.step !== step)
+    conflict("Стол уже изменился. Проверьте ход.");
+  const settings = rules.parse(r.settings.rules);
+  const actor = automatic ? state.ids[state.turn] : id;
+  const timedOut = automatic && !r.players.find((p) => p.id === actor)?.isBot;
+  const command = automatic
+    ? decide(
+        view(state, settings, actor),
+        settings,
+        state.sides,
+        state.played ?? [],
+      )
+    : move.parse(input);
+  try {
+    apply(state, settings, actor, command);
+  } catch (e) {
+    if (e instanceof InvalidMove) conflict(e.message);
+    throw e;
+  }
+  state.autoSeat = timedOut ? state.ids.indexOf(actor) : null;
+  await tx.game.update({
+    where: { id: gameId },
+    data: { state, deadline: deadline(state, r) },
+  });
 }
 export async function change(
   code: string,
@@ -233,9 +290,19 @@ export async function change(
         removed: string[] = [],
         reason = "Вы вышли из лобби";
       const waiting = l.status === "WAITING";
-      if (action === "presence") {
+      if (action === "tick") {
+        if (
+          !r.deadline ||
+          r.deadline !== input ||
+          r.deadline > Date.now() ||
+          r.rulesetId !== "kozel"
+        )
+          return;
+        await advance(tx, r, id, null);
+      } else if (action === "presence") {
         let dirty = false;
         for (const p of l.players) {
+          if (p.isBot) continue;
           const connected = online(p.userId);
           if (connected === Boolean(p.disconnectedAt)) {
             await tx.lobbyPlayer.update({
@@ -298,6 +365,30 @@ export async function change(
         )
           conflict("Партия уже началась");
         switch (action) {
+          case "bot": {
+            if (r.rulesetId !== "kozel") conflict("Выберите игру с картами");
+            const { seat } = z
+              .strictObject({ seat: z.number().int().min(0).lt(capacity) })
+              .parse(input);
+            if (l.players.some((p) => p.seat === seat))
+              conflict("Место уже занято");
+            const nickname =
+              ["Бот Лис", "Бот Филин", "Бот Рысь", "Бот Ворон"].find(
+                (n) => !l.players.some((p) => p.isBot && p.user.nickname === n),
+              ) ?? "Бот " + seat;
+            await tx.lobbyPlayer.create({
+              data: {
+                lobby: { connect: { id: lobbyId } },
+                user: { create: { nickname } },
+                seat,
+                isBot: true,
+                isReady: true,
+                disconnectedAt: null,
+              },
+            });
+            reset = true;
+            break;
+          }
           case "ready": {
             const { isReady } = z
               .strictObject({ isReady: z.boolean() })
@@ -331,6 +422,8 @@ export async function change(
           }
           case "settings": {
             const next = await settings(input, l);
+            if (next.rulesetId !== "kozel" && l.players.some((p) => p.isBot))
+              conflict("Сначала уберите ботов");
             if (modes[next.gameMode].playerCount < l.players.length)
               conflict("Слишком много участников для этого формата");
             if (next.gameMode !== r.gameMode) {
@@ -360,7 +453,11 @@ export async function change(
             if (action === "kick") {
               removed = [userId];
               reason = "Владелец исключил вас из комнаты";
-            } else data.hostId = userId;
+            } else {
+              if (l.players.some((p) => p.userId === userId && p.isBot))
+                conflict("Бот не может владеть комнатой");
+              data.hostId = userId;
+            }
             break;
           }
           case "leave":
@@ -373,12 +470,15 @@ export async function change(
           case "start": {
             canStart(r, online);
             const { gameMode, rulesetId, rulesetVersion, settings } = r;
-            const players = r.players.map(({ id, nickname, team, seat }) => ({
-              id,
-              nickname,
-              team,
-              seat,
-            }));
+            const players = r.players.map(
+              ({ id, nickname, team, seat, isBot }) => ({
+                isBot,
+                id,
+                nickname,
+                team,
+                seat,
+              }),
+            );
             const state =
               rulesetId === "kozel"
                 ? initial(players, rules.parse(settings.rules))
@@ -398,6 +498,7 @@ export async function change(
                   mode: modes[gameMode],
                 },
                 state,
+                deadline: "turn" in state ? deadline(state, r) : null,
               },
             });
             data.status = "PLAYING";
@@ -417,20 +518,9 @@ export async function change(
               .parse(input);
             if (waiting || r.rulesetId !== "kozel" || gameId !== r.gameId)
               conflict("Партия недоступна");
-            const record = await tx.game.findUniqueOrThrow({
-              where: { id: gameId },
-              select: { state: true },
-            });
-            const state = record.state as unknown as GameState;
-            if (state.step !== step)
-              conflict("Стол уже изменился. Проверьте ход.");
-            try {
-              apply(state, rules.parse(r.settings.rules), id, command);
-            } catch (e) {
-              if (e instanceof InvalidMove) conflict(e.message);
-              throw e;
-            }
-            await tx.game.update({ where: { id: gameId }, data: { state } });
+            if (r.deadline && Date.now() >= r.deadline)
+              conflict("Время хода истекло");
+            await advance(tx, r, id, command, step);
             break;
           }
           case "return":
@@ -444,7 +534,11 @@ export async function change(
               conflict("Партия уже завершена");
             await tx.game.update({
               where: { id: gameId },
-              data: { status: "FINISHED", finishedAt: new Date() },
+              data: {
+                status: "FINISHED",
+                finishedAt: new Date(),
+                deadline: null,
+              },
             });
             data.status = "WAITING";
             reset = true;
@@ -455,7 +549,7 @@ export async function change(
       if (removed.length) Object.assign(data, await remove(tx, l, removed));
       if (reset || removed.length)
         await tx.lobbyPlayer.updateMany({
-          where: { lobbyId, isReady: true },
+          where: { lobbyId, isReady: true, isBot: false },
           data: { isReady: false },
         });
       const updated = await tx.lobby.update({
@@ -467,7 +561,7 @@ export async function change(
       const publicChanged =
         (l.visibility === "PUBLIC" || updated.visibility === "PUBLIC") &&
         (!!removed.length ||
-          !["ready", "seat", "presence", "move"].includes(action));
+          !["ready", "seat", "presence", "move", "tick"].includes(action));
       return { room, removed, reason, publicChanged };
     },
     { timeout: 15000, maxWait: 10000 },
