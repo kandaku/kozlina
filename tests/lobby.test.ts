@@ -7,8 +7,8 @@ import { io } from "socket.io-client";
 import { database } from "./database";
 import { formats, modes, GameMode } from "../src/game/modes";
 import type { Room, User, Listing } from "../src/shared";
-import { presets } from "../src/game/rules";
-import type { View } from "../src/game/kozel";
+import { presets, shaha, deck } from "../src/game/rules";
+import type { View, GameState } from "../src/game/kozel";
 
 const options = (gameMode: GameMode = "DUEL") => ({
   gameMode,
@@ -51,11 +51,17 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     method = "GET",
     data?: unknown,
     source = origin,
+    clientIp = "127.0.0.1",
   ) {
     return handle(
       new Request(origin + "/api/" + path, {
         method,
-        headers: { cookie, origin: source, "x-kozel": "1" },
+        headers: {
+          cookie,
+          origin: source,
+          "x-kozel": "1",
+          "x-forwarded-for": clientIp,
+        },
         body: JSON.stringify(data),
       }),
     );
@@ -69,8 +75,15 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     assert.equal(response.status, status, JSON.stringify(data));
     return data;
   }
-  async function guest(nickname: string) {
-    const response = await call("", "auth/guest", "POST", { nickname });
+  async function guest(nickname: string, clientIp?: string) {
+    const response = await call(
+      "",
+      "auth/guest",
+      "POST",
+      { nickname },
+      origin,
+      clientIp,
+    );
     assert.equal(response.status, 201);
     const header = response.headers.get("set-cookie")!;
     assert.match(header, /HttpOnly/);
@@ -90,7 +103,7 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     };
     const socket = await connect();
     const request = (path: string, method?: string, input?: unknown) =>
-      call(cookie, path, method, input);
+      call(cookie, path, method, input, origin, clientIp);
     const cmd = (code: string, action: string, input?: unknown) =>
       request(
         (action === "finish-preview" ? "games/" : "lobbies/") +
@@ -332,6 +345,79 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
       await expect(d.cmd(code, "close"));
     },
   );
+  for (const bot of [false, true])
+    await t.test(
+      "Поэтапная защита через API · " + (bot ? "бот" : "игрок"),
+      async (scenario) => {
+        const d = await guest("Ходящий", "192.0.2.1");
+        const b = await guest("Защитник", "192.0.2.2");
+        scenario.after(() => {
+          d.socket.disconnect();
+          b.socket.disconnect();
+        });
+        const { code } = await d.create({
+          ...options(),
+          rulesetId: "kozel",
+          settings: { turnTimeLimit: 60, rules: shaha },
+        });
+        if (bot) await expect(d.cmd(code, "bot", { seat: 1 }));
+        else {
+          await expect(b.cmd(code, "join"));
+          await expect(b.cmd(code, "ready", { isReady: true }));
+        }
+        await expect(d.cmd(code, "ready", { isReady: true }));
+        const started = await expect(d.cmd(code, "start"));
+        const gameId = started.gameId!;
+        const record = await db.game.findUniqueOrThrow({
+          where: { id: gameId },
+        });
+        const state = record.state as unknown as GameState;
+        state.turn = 0;
+        state.motion = null;
+        state.trump = "♣";
+        state.shown = "7♣";
+        state.hands = [
+          ["7♦", "К♦", "7♥", "8♥"],
+          ["8♦", "Т♦", "6♥", "9♥"],
+        ];
+        state.stock = deck(36).filter((c) => !state.hands.flat().includes(c));
+        await db.game.update({
+          where: { id: gameId },
+          data: { state, deadline: null },
+        });
+        const path = "games/" + code;
+        const read = () => expect<Room & { play: View }>(d.request(path));
+        const play = (player: typeof d, step: number, action: unknown) =>
+          expect(
+            player.request(path + "/move", "POST", { gameId, step, action }),
+          );
+        const lead = await play(d, 0, { type: "bundle", cards: ["7♦", "К♦"] });
+        const first = { type: "cover", target: "7♦", card: "8♦" };
+        if (bot) await until(async () => (await read()).play.step >= 2);
+        else await play(b, 1, first);
+        const partial = await read();
+        assert.deepEqual(partial.play.defense, { "7♦": "8♦" });
+        assert.equal(partial.play.motion, null);
+        assert.equal(partial.play.counts[1], 3);
+        if (bot) {
+          assert(partial.deadline! >= lead.deadline! + 800);
+          await until(async () => (await read()).play.step >= 3);
+        } else {
+          assert.equal(partial.deadline, lead.deadline);
+          await play(b, 2, { type: "undoDefense" });
+          const undo = await read();
+          assert.equal(undo.deadline, lead.deadline);
+          assert.deepEqual(undo.play.defense, {});
+          await play(b, 3, first);
+          await play(b, 4, { type: "cover", target: "К♦", card: "Т♦" });
+        }
+        const result = await read();
+        assert.equal(result.play.last?.winner, 1);
+        assert.equal(result.play.motion?.kind, "collect");
+        await expect(d.request(path + "/return", "POST", { gameId }));
+        await expect(d.cmd(code, "close"));
+      },
+    );
   await t.test("Таймер, места ботов, передача прав и закрытие", async () => {
     const { code } = await d.create({
       ...options("TEAM_2V2"),

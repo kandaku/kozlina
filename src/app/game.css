@@ -626,6 +626,17 @@ body:has(.dragghost) {
   filter: drop-shadow(0 2px 4px #0006);
   pointer-events: none;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .trick .placed .face {
+    animation: place-cover 180ms ease-out;
+  }
+}
+@keyframes place-cover {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.08);
+  }
+}
 .trick:has([data-covered="true"]) {
   padding-bottom: 18px;
 }

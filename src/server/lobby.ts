@@ -280,7 +280,9 @@ async function advance(
   state.motion =
     command.type === "next"
       ? { kind: "deal", until: Date.now() + dealMs, draw: false }
-      : (command.type === "play" || command.type === "bundle") &&
+      : (command.type === "play" ||
+            command.type === "bundle" ||
+            command.type === "cover") &&
           !state.trick.length
         ? {
             kind: "collect",
@@ -288,9 +290,18 @@ async function advance(
             draw,
           }
         : null;
+  const partial = command.type === "undoDefense" || !!state.defense;
+  // A manual placement or undo never buys extra thinking time.
+  const nextDeadline = partial
+    ? automatic
+      ? new Date(Date.now() + 850)
+      : r.deadline === null
+        ? null
+        : new Date(r.deadline)
+    : deadline(state, r);
   await tx.game.update({
     where: { id: gameId },
-    data: { state, deadline: deadline(state, r) },
+    data: { state, deadline: nextDeadline },
   });
 }
 export async function change(

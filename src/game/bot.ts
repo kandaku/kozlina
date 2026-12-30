@@ -34,11 +34,13 @@ export function decide(
           );
         });
     const options = r.shaha;
+    const answer = (cards: Card[]) =>
+      orderReply(lead, cards, g.hand, g.trump, options, g.defense);
     function evaluate(cards: Card[]) {
       const value = cards.reduce((sum, c) => sum + cost(c), 0);
       const expense = cards.reduce((sum, c) => sum + strength(c, g.trump), 0);
       if (lead.length)
-        return covers(lead, cards, g.hand, g.trump, options)
+        return answer(cards)
           ? 100 + value - expense * 0.3
           : -value - expense * 0.25;
       const wins =
@@ -57,12 +59,18 @@ export function decide(
     const scored = choices.map((cards) => ({ cards, score: evaluate(cards) }));
     const cards = scored.reduce((a, b) => (a.score > b.score ? a : b)).cards;
     if (!lead.length) return { type: "bundle", cards };
-    const defense = orderReply(lead, cards, g.hand, g.trump, options);
-    return {
-      type: "bundle",
-      cards: defense ?? cards,
-      response: defense ? "defend" : "discard",
-    };
+    const defense = answer(cards);
+    if (!defense)
+      return Object.keys(g.defense).length
+        ? { type: "undoDefense" }
+        : { type: "bundle", cards, response: "discard" };
+    // A sweeping six must be visible before any off-suit cards are placed.
+    const sweep = options.sweep ? defense.indexOf(wild) : -1;
+    const i =
+      sweep >= 0 && !g.defense[lead[sweep]]
+        ? sweep
+        : lead.findIndex((c) => !g.defense[c]);
+    return { type: "cover", target: lead[i], card: defense[i] };
   }
   if (g.phase === "choose") {
     const value = (t: Suit) =>

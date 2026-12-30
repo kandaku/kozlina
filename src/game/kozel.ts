@@ -1,5 +1,11 @@
 import { randomInt } from "node:crypto";
-import { beatsInOrder, fourTrumps, sameSuit } from "./shaha";
+import {
+  beatsInOrder,
+  canPlace,
+  fourTrumps,
+  sameSuit,
+  type Defense,
+} from "./shaha";
 import type { Motion } from "./timing";
 import { z } from "zod";
 import type { Participant } from "./core";
@@ -20,8 +26,10 @@ export const move = z.discriminatedUnion("type", [
     type: z.literal("bundle"),
     cards: z.array(card).min(1).max(4),
     intercept: z.boolean().optional(),
-    response: z.enum(["defend", "discard"]).optional(),
+    response: z.literal("discard").optional(),
   }),
+  z.strictObject({ type: z.literal("cover"), target: card, card }),
+  z.strictObject({ type: z.literal("undoDefense") }),
   z.strictObject({ type: z.literal("play"), card }),
   z.strictObject({ type: z.literal("choose"), trump: z.enum(suits) }),
   z.strictObject({ type: z.literal("next") }),
@@ -36,6 +44,7 @@ type Result = {
   draw: boolean;
 };
 type State = {
+  defense?: Defense;
   intercepted?: boolean;
   drawnCount?: number;
   motion?: Motion | null;
@@ -68,6 +77,7 @@ function next(s: State, seat: number, r: Rules) {
   return (seat + (r.clockwise ? -1 : 1) + n) % n;
 }
 function deal(s: State, r: Rules) {
+  delete s.defense;
   s.intercepted = false;
   s.drawnCount = 0;
   s.played = [];
@@ -237,6 +247,7 @@ export function canIntercept(s: State, r: Rules, seat: number) {
     !!r.shaha &&
     s.phase === "play" &&
     !s.intercepted &&
+    !s.defense &&
     fourTrumps(s.hands[seat], s.trump) &&
     (s.trick.length ? r.shaha.takeover && seat === s.turn : seat !== s.turn)
   );
@@ -284,6 +295,7 @@ function bundle(
     throw new InvalidMove(
       "Проверьте, какой картой вы бьёте каждую карту захода",
     );
+  delete s.defense;
   s.hands[seat] = hand.filter((c) => !cards.includes(c));
   s.trick.push(...cards.map((card) => ({ card, seat })));
   (s.played ??= []).push(...cards);
@@ -304,6 +316,44 @@ export function apply(s: State, r: Rules, id: string, action: Move) {
     s.step++;
     return deal(s, r);
   }
+  if (action.type === "cover" || action.type === "undoDefense") {
+    if (!r.shaha || s.phase !== "play" || seat !== s.turn || !s.trick.length)
+      throw new InvalidMove("Сейчас нельзя защищаться");
+    if (action.type === "undoDefense") {
+      if (!s.defense) throw new InvalidMove("Нет выложенных карт");
+      delete s.defense;
+      s.step++;
+      return s;
+    }
+    const lead = s.trick.map((p) => p.card);
+    if (
+      !canPlace(
+        lead,
+        s.defense ?? {},
+        action.target,
+        action.card,
+        s.hands[seat],
+        s.trump,
+        r.shaha,
+      )
+    )
+      throw new InvalidMove("Нельзя побить эту карту");
+    // Keep the original hand until the last cover so cancellation and suit checks use the same cards.
+    const next: Defense = { ...s.defense, [action.target]: action.card };
+    if (lead.every((c) => next[c]))
+      return bundle(
+        s,
+        r,
+        seat,
+        lead.map((c) => next[c]!),
+        false,
+        "defend",
+      );
+    s.defense = next;
+    s.step++;
+    return s;
+  }
+  if (s.defense) throw new InvalidMove("Сначала отмените защиту");
   if (action.type === "bundle")
     return bundle(
       s,
@@ -386,6 +436,7 @@ export function view(s: State, r: Rules, id: string) {
     phase,
     turn,
     trick,
+    defense: s.defense ?? {},
     last: last && {
       winner: last.winner,
       points: conceal ? null : last.points,
@@ -411,7 +462,10 @@ export function view(s: State, r: Rules, id: string) {
     drawn: s.motion?.draw ? s.hands[seat].slice(-(s.drawnCount ?? 1)) : [],
     canIntercept: canIntercept(s, r, seat),
     intercepted: !!s.intercepted,
-    counts: s.hands.map((h) => h.length),
+    counts: s.hands.map(
+      (h, i) =>
+        h.length - (i === turn ? Object.keys(s.defense ?? {}).length : 0),
+    ),
     autoSeat: s.autoSeat ?? null,
     stock: s.stock.length,
     hand: s.hands[seat],

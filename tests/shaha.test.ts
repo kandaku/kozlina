@@ -108,9 +108,9 @@ test("Защита проверяет конкретные пары, сброс 
   assert.throws(
     () =>
       apply(s, shaha, "1", {
-        type: "bundle",
-        response: "defend",
-        cards: ["Т♦", "8♦"],
+        type: "cover",
+        target: "К♦",
+        card: "8♦",
       }),
     InvalidMove,
   );
@@ -119,11 +119,44 @@ test("Защита проверяет конкретные пары, сброс 
     InvalidMove,
   );
   assert.deepEqual(s, copy);
-  apply(s, shaha, "1", {
-    type: "bundle",
-    response: "defend",
-    cards: ["8♦", "Т♦"],
-  });
+  const first = {
+    type: "cover" as const,
+    target: "К♦" as const,
+    card: "Т♦" as const,
+  };
+  apply(s, shaha, "1", first);
+  for (const id of ["0", "1"]) {
+    const snapshot = view(JSON.parse(JSON.stringify(s)), shaha, id);
+    assert.deepEqual(snapshot.defense, { "К♦": "Т♦" });
+    assert.deepEqual(snapshot.counts, [2, 3]);
+    assert.equal(snapshot.turn, 1);
+    assert.equal(snapshot.step, 2);
+    assert.equal(snapshot.last, null);
+  }
+  assert.throws(() => apply(s, shaha, "1", first), InvalidMove);
+  assert.throws(
+    () => apply(s, shaha, "0", { type: "undoDefense" }),
+    InvalidMove,
+  );
+  assert.throws(
+    () =>
+      apply(s, shaha, "1", {
+        type: "bundle",
+        cards: ["8♦", "Т♦"],
+        response: "discard",
+      }),
+    InvalidMove,
+  );
+  apply(s, shaha, "1", { type: "undoDefense" });
+  assert.deepEqual(view(s, shaha, "0").defense, {});
+  assert.deepEqual(view(s, shaha, "0").counts, [2, 4]);
+  apply(s, shaha, "1", first);
+  apply(s, shaha, "1", { type: "cover", target: "7♦", card: "8♦" });
+  assert.deepEqual(view(s, shaha, "0").defense, {});
+  assert.deepEqual(
+    s.last!.plays.map((p) => p.card),
+    [...lead, "8♦", "Т♦"],
+  );
   assert.equal(s.last!.winner, 1);
   apply(copy, shaha, "1", {
     type: "bundle",
@@ -132,6 +165,36 @@ test("Защита проверяет конкретные пары, сброс 
   });
   assert.equal(copy.last!.winner, 0);
   assert.equal(view(copy, shaha, "0").last!.plays[2].card, null);
+});
+test("Бот бьёт три карты за три отдельных хода, начиная с шахи", () => {
+  const s = start();
+  s.trump = "♣";
+  s.hands = [
+    ["Т♦", "К♦", "Д♦", "7♣"],
+    ["8♥", "6♠", "9♥", "Д♠"],
+  ];
+  apply(s, shaha, "0", { type: "bundle", cards: ["Т♦", "К♦", "Д♦"] });
+  for (let i = 1; i <= 3; i++) {
+    const action = decide(
+      view(s, shaha, "1"),
+      shaha,
+      s.sides,
+      knownPlays(s, "1"),
+    );
+    assert(action.type === "cover");
+    if (i === 1) assert.equal(action.card, "6♠");
+    apply(s, shaha, "1", action);
+    const opponent = view(s, shaha, "0");
+    assert.equal(opponent.step, i + 1);
+    if (i < 3) {
+      assert.equal(Object.keys(opponent.defense).length, i);
+      assert.equal(opponent.counts[1], 4 - i);
+      assert.equal(opponent.last, null);
+    }
+  }
+  assert.equal(s.last!.winner, 1);
+  assert.equal(s.last!.plays.length, 6);
+  assert.equal(s.stock.length, 22);
 });
 test("Перехват до и после захода, возврат карт, запрет смешанных мастей", () => {
   const s = start();
@@ -227,7 +290,7 @@ test("Закрытый сброс скрыт от получателя и бот
     apply(s, r, "0", { type: "bundle", cards: ["8♣"] });
     if (blindDiscard)
       assert.doesNotMatch(JSON.stringify(view(s, r, "0")), /Т♦|К♦/);
-    apply(s, r, "1", { type: "bundle", cards: ["Т♣"], response: "defend" });
+    apply(s, r, "1", { type: "cover", target: "8♣", card: "Т♣" });
     assert.deepEqual(view(s, r, "0").points, [15, 11]);
     assert.equal(view(s, r, "0").last!.plays[1].card, "Т♣");
     apply(s, r, "0", { type: "next" });

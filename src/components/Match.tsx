@@ -179,7 +179,6 @@ function BundleHand({
   busy,
   move,
   placed,
-  place,
   dragging,
 }: {
   g: View;
@@ -189,7 +188,6 @@ function BundleHand({
   busy: boolean;
   move: (m: Move) => void;
   placed: Defense;
-  place: (pairs: Defense) => void;
   dragging: (card?: Card) => void;
 }) {
   const [selected, set] = useState<Card[]>([]);
@@ -224,14 +222,7 @@ function BundleHand({
     }
     notify("");
     set([]);
-    const next = { ...placed, [target]: card };
-    if (lead.every((c) => next[c])) {
-      move({
-        type: "bundle",
-        response: "defend",
-        cards: lead.map((c) => next[c]!),
-      });
-    } else place(next);
+    move({ type: "cover", target, card });
   };
   const submit = (v: Card[]) => {
     if (!busy && mine && valid(v)) move({ type: "bundle", cards: v });
@@ -291,7 +282,7 @@ function BundleHand({
               disabled={!selected.length && !used.length}
               onClick={() => {
                 set([]);
-                place({});
+                if (used.length) move({ type: "undoDefense" });
                 notify("");
               }}
             >
@@ -355,9 +346,8 @@ export default function Match({
     remaining: number;
   }>();
   const table = useRef<HTMLDivElement>(null);
-  const [defense, setDefense] = useState<{
+  const [hover, setHover] = useState<{
     step: number;
-    pairs: Defense;
     drag?: Card;
   }>();
   const [retry, refresh] = useState(0);
@@ -425,8 +415,8 @@ export default function Match({
   const mine = g.turn === g.seat;
   const done = g.phase === "round" || g.phase === "over";
   const active = !!r.shaha && mine && !busy && g.trick.length > 0;
-  const draft = active && defense?.step === g.step ? defense : undefined;
-  const placed = draft?.pairs ?? {};
+  const draft = active && hover?.step === g.step ? hover : undefined;
+  const placed = g.defense ?? {};
   const strong = (c: Card) => comparable(r, c, g.trump);
   const sorted = [...g.hand].sort(
     (a, b) =>
@@ -677,14 +667,7 @@ export default function Match({
             <BundleHand
               key={g.step}
               placed={placed}
-              place={(pairs) => setDefense({ step: g.step, pairs })}
-              dragging={(drag) =>
-                setDefense((prev) => ({
-                  step: g.step,
-                  pairs: prev?.step === g.step ? prev.pairs : {},
-                  drag,
-                }))
-              }
+              dragging={(drag) => setHover({ step: g.step, drag })}
               cards={sorted}
               g={g}
               r={r}

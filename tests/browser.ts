@@ -4,6 +4,8 @@ import { once } from "node:events";
 import { database } from "./database";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
+import type { GameState } from "../src/game/kozel";
+import { deck } from "../src/game/rules";
 
 async function smoke() {
   const dev = process.argv.includes("--dev");
@@ -53,6 +55,61 @@ async function smoke() {
       const click = (p: Page, name: string) =>
         p.getByRole("button", { name, exact: true }).last().click();
       await login(a, "/", "Миша");
+      if (pg && process.argv.includes("--defense")) {
+        await click(a, "Создать лобби");
+        await click(a, "Создать лобби");
+        await a.waitForURL("**/lobby/*");
+        await login(b, new URL(a.url()).pathname, "Катя");
+        await click(b, "Присоединиться");
+        await click(b, "Я готов");
+        await click(a, "Я готов");
+        await click(a, "Начать игру");
+        await b.waitForURL("**/game/*");
+        // Use the isolated database created above to guarantee two valid pairs.
+        const { db } = await import("../src/server/db");
+        try {
+          const record = await db.game.findFirstOrThrow();
+          const state = record.state as unknown as GameState;
+          state.turn = 0;
+          state.trump = "♣";
+          state.shown = "7♣";
+          state.hands = [
+            ["7♦", "К♦", "7♥", "8♥"],
+            ["8♦", "Т♦", "6♥", "9♥"],
+          ];
+          state.stock = deck(36).filter((c) => !state.hands.flat().includes(c));
+          await db.game.update({ where: { id: record.id }, data: { state } });
+        } finally {
+          await db.$disconnect();
+        }
+        await Promise.all([a.reload(), b.reload()]);
+        await a.locator('[data-card="7♦"]').click();
+        await a.locator('[data-card="К♦"]').click();
+        await a.locator(".bundle-controls .primary").click();
+        const cover = (card: string, target: string) =>
+          b
+            .locator('[data-card="' + card + '"]:enabled')
+            .dragTo(b.locator('[data-target="' + target + '"] > .face'));
+        const partial = a.locator('.placed [aria-label="Т♦"]');
+        await cover("Т♦", "К♦");
+        await partial.waitFor();
+        assert.equal(await a.locator(".placed").count(), 1);
+        await a.reload();
+        await partial.waitFor();
+        await click(b, "Отменить защиту");
+        await partial.waitFor({ state: "hidden" });
+        await b.locator('.match[data-step="3"]').waitFor();
+        await cover("Т♦", "К♦");
+        await partial.waitFor();
+        await b.locator('.match[data-step="4"]').waitFor();
+        await cover("8♦", "7♦");
+        await a.locator('[data-motion="collect"]').waitFor();
+        assert.equal(await a.locator(".trick .face").count(), 4);
+        console.log(
+          "Пары, переподключение, отмена и сбор взятки в двух профилях: OK",
+        );
+        return;
+      }
       await click(a, "Как играть");
       await a.getByText("Пример взятки").waitFor();
       await a.keyboard.press("Escape");
@@ -251,11 +308,9 @@ async function smoke() {
         const reply = defender.locator(".playingcard");
         const submit = defender.locator(".bundle-controls .primary");
         assert.equal(await submit.count(), 0);
-        await reply
-          .first()
-          .dragTo(defender.locator(".arena"), {
-            targetPosition: { x: 12, y: 12 },
-          });
+        await reply.first().dragTo(defender.locator(".arena"), {
+          targetPosition: { x: 12, y: 12 },
+        });
         assert.equal(await defender.locator(".placed").count(), 0);
         assert.equal(await reply.count(), 4);
         await reply.first().click();

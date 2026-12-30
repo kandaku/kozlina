@@ -71,6 +71,7 @@ export function orderReply(
   hand: Card[],
   trump: Suit | null,
   options: NonNullable<Rules["shaha"]>,
+  placed: Defense = {},
 ) {
   if (!covers(lead, reply, hand, trump, options)) return null;
   const remaining = [...reply];
@@ -78,7 +79,8 @@ export function orderReply(
     if (cards.length === lead.length)
       return beatsInOrder(lead, cards, hand, trump, options) ? cards : null;
     for (const c of remaining) {
-      if (cards.includes(c)) continue;
+      const fixed = placed[lead[cards.length]];
+      if (cards.includes(c) || (fixed && fixed !== c)) continue;
       const result = pair([...cards, c]);
       if (result) return result;
     }
