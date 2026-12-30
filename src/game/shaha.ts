@@ -9,6 +9,23 @@ export function sameSuit(cards: Card[]) {
   return new Set(cards.filter((c) => c !== wild).map(suit)).size <= 1;
 }
 export type Defense = Partial<Record<Card, Card>>;
+const order = (a: Card, b: Card) =>
+  ranks.indexOf(rank(a)) - ranks.indexOf(rank(b));
+
+// Each suited card can cover only one target. Save stronger cards for harder targets.
+function suitedCapacity(targets: Card[], cards: Card[]) {
+  const pending = [...targets].sort(order);
+  let count = 0;
+  for (const card of [...cards].sort(order).reverse()) {
+    if (!pending.length) break;
+    if (order(card, pending[pending.length - 1]) < 0) {
+      pending.pop();
+      count++;
+    }
+  }
+  return count;
+}
+
 export function canPlace(
   lead: Card[],
   placed: Defense,
@@ -29,26 +46,19 @@ export function canPlace(
     return false;
   if (options.sweep && (card === wild || used.includes(wild))) return true;
   const color = suit(target);
+  const matching = (c: Card) => c !== wild && suit(c) === color;
+  if (matching(card)) return order(card, target) < 0;
   if (card === wild) {
-    const trumps = used.filter((c) => suit(c) !== color);
-    return (
-      !trumps.length ||
-      hand.filter((c) => suit(c) === color && c !== wild).length +
-        trumps.length <
-        lead.length
-    );
-  }
-  if (suit(card) === color)
-    return ranks.indexOf(rank(card)) < ranks.indexOf(rank(target));
-  if (suit(card) !== trump) return false;
-  const matching = hand.filter((c) => c !== wild && suit(c) === color);
+    if (!used.some((c) => !matching(c))) return true;
+  } else if (suit(card) !== trump) return false;
+  const suited = hand.filter(matching);
+  if (!suited.length) return true;
+  if (!options.fill) return false;
+  const remaining = lead.filter((c) => c !== target && !placed[c]);
+  const available = suited.filter((c) => !used.includes(c));
   return (
-    !matching.length ||
-    (options.fill &&
-      matching.length <=
-        lead.length -
-          used.filter((c) => suit(c) !== color || c === wild).length -
-          1)
+    used.filter(matching).length + suitedCapacity(remaining, available) >=
+    suitedCapacity(lead, suited)
   );
 }
 // Replies are stored in the same order as the cards they cover.
@@ -101,14 +111,18 @@ export function covers(
   if (options.sweep && reply.includes(wild)) return true;
   const color = suit(lead[0]);
   const matching = (c: Card) => c !== wild && suit(c) === color;
-  const held = hand.filter(matching).length;
   const suited = reply.filter(matching);
   const usedTrumps = reply.filter((c) => c !== wild && !matching(c));
   if (usedTrumps.some((c) => suit(c) !== trump)) return false;
-  if (usedTrumps.length && held && (!options.fill || suited.length < held))
-    return false;
-  const order = (a: Card, b: Card) =>
-    ranks.indexOf(rank(a)) - ranks.indexOf(rank(b));
+  if (usedTrumps.length) {
+    const held = hand.filter(matching);
+    if (
+      options.fill
+        ? suited.length < suitedCapacity(lead, held)
+        : held.length > 0
+    )
+      return false;
+  }
   const targets = [...lead].sort(order).slice(lead.length - suited.length);
   return suited.sort(order).every((c, i) => order(c, targets[i]) < 0);
 }

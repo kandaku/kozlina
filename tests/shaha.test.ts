@@ -124,11 +124,37 @@ test("Сопоставление без привязки к порядку, ко
   assert(!wins(["Т♦", "8♦", "6♦"]));
   assert(wins(["8♦", "В♦", "6♣"]));
   assert(!wins(["8♦", "В♦", "6♣"], { ...opts, fill: false }));
-  assert(!wins(["8♦", "В♦", "6♣"], opts, ["8♦", "В♦", "6♣", "6♦"]));
+  assert(wins(["8♦", "В♦", "6♣"], opts, ["8♦", "В♦", "6♣", "6♦"]));
   assert(wins(["8♣", "В♣", "6♣"], { ...opts, fill: false }));
   assert(wins(["6♠", "6♥", "7♥"]));
   assert(!wins(["6♠", "6♥", "7♥"], { ...opts, sweep: false }));
   assert(wins(["6♠", "8♦", "В♦"], { ...opts, sweep: false }));
+});
+test("Слабый В♦ не мешает побить Д♦ и К♦ двумя козырями", () => {
+  const s = start();
+  s.trump = "♠";
+  const lead: Card[] = ["Д♦", "К♦"];
+  const hand: Card[] = ["Т♠", "К♠", "Д♣", "В♦"];
+  s.hands = [["Д♦", "К♦", "7♣", "8♣"], hand];
+  attack(s, lead);
+  assert(covers(["Д♦"], ["К♠"], hand, "♠", opts));
+  assert(!covers(lead, ["К♠", "Т♠"], hand, "♠", { ...opts, fill: false }));
+  assert(orderReply(lead, ["К♠", "Т♠"], hand, "♠", opts));
+  apply(s, shaha, "1", { type: "cover", target: "К♦", card: "Т♠" });
+  assert(canPlace(lead, s.defense!, "Д♦", "К♠", hand, "♠", opts));
+  assert(!canPlace(lead, s.defense!, "Д♦", "В♦", hand, "♠", opts));
+  apply(s, shaha, "1", { type: "cover", target: "Д♦", card: "К♠" });
+  assert.equal(s.last!.winner, 1);
+  assert(s.hands[1].includes("В♦"));
+});
+test("Козырь не заменяет подходящую карту масти, порядок выкладки свободный", () => {
+  const lead: Card[] = ["Д♦", "Т♦"];
+  const hand: Card[] = ["К♦", "В♦", "7♠", "8♠"];
+  assert(!canPlace(lead, {}, "Д♦", "7♠", hand, "♠", opts));
+  assert(canPlace(lead, {}, "Т♦", "7♠", hand, "♠", opts));
+  assert(!covers(lead, ["7♠", "8♠"], hand, "♠", opts));
+  assert(covers(lead, ["К♦", "7♠"], hand, "♠", opts));
+  assert(!covers(["Д♦"], ["7♠"], hand, "♠", opts));
 });
 test("Защита проверяет конкретные пары, сброс всегда отдаёт взятку", () => {
   const s = start();

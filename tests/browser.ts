@@ -71,11 +71,11 @@ async function smoke() {
           const record = await db.game.findFirstOrThrow();
           const state = record.state as unknown as GameState;
           state.turn = 0;
-          state.trump = "♣";
-          state.shown = "7♣";
+          state.trump = "♠";
+          state.shown = "7♠";
           state.hands = [
-            ["7♦", "К♦", "Д♥", "8♥"],
-            ["8♦", "Т♦", "6♥", "9♥"],
+            ["Д♦", "К♦", "Д♥", "8♥"],
+            ["К♠", "Т♠", "В♦", "Д♣"],
           ];
           state.stock = deck(36).filter((c) => !state.hands.flat().includes(c));
           await db.game.update({ where: { id: record.id }, data: { state } });
@@ -91,27 +91,27 @@ async function smoke() {
             await page.locator('.match[data-step="' + step + '"]').waitFor();
           assert.equal(await b.locator(".playingcard:enabled").count(), 0);
         };
-        await a.locator('[data-card="7♦"]:enabled').waitFor();
+        await a.locator('[data-card="Д♦"]:enabled').waitFor();
         if (process.env.CAPTURE_MOBILE)
           await a.locator(".hand").screenshot({ path: ".test-hearts.png" });
-        await a.locator('[data-card="7♦"]').click();
+        await a.locator('[data-card="Д♦"]').click();
         assert.equal(
           await a.locator("[data-card][aria-pressed=true]").count(),
           0,
         );
-        await put("7♦", 1);
+        await put("Д♦", 1);
         assert(await a.locator('[data-card="Д♥"]').isDisabled());
         await click(a, "Вернуть последнюю");
         await a.locator('.match[data-step="2"]').waitFor();
-        await put("7♦", 3);
+        await put("Д♦", 3);
         await put("К♦", 4);
         await click(a, "Завершить заход");
         const cover = (card: string, target: string) =>
           b
             .locator('[data-card="' + card + '"]:enabled')
             .dragTo(b.locator('[data-target="' + target + '"] > .face'));
-        const partial = a.locator('.placed [aria-label="Т♦"]');
-        await cover("Т♦", "К♦");
+        const partial = a.locator('.placed [aria-label="Т♠"]');
+        await cover("Т♠", "К♦");
         await partial.waitFor();
         assert.equal(await a.locator(".placed").count(), 1);
         await a.reload();
@@ -119,10 +119,12 @@ async function smoke() {
         await click(b, "Отменить защиту");
         await partial.waitFor({ state: "hidden" });
         await b.locator('.match[data-step="7"]').waitFor();
-        await cover("Т♦", "К♦");
+        await cover("Т♠", "К♦");
         await partial.waitFor();
         await b.locator('.match[data-step="8"]').waitFor();
-        await cover("8♦", "7♦");
+        await cover("В♦", "Д♦");
+        assert.equal(await b.locator(".placed").count(), 1);
+        await cover("К♠", "Д♦");
         await a.locator('[data-motion="collect"]').waitFor();
         assert.equal(await a.locator(".trick .face").count(), 4);
         console.log(
