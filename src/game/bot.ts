@@ -17,10 +17,17 @@ export function decide(
     );
   };
   if (r.shaha) {
-    if (g.canIntercept)
-      return { type: "bundle", cards: g.hand, intercept: true };
-    const lead = g.trick.map((p) => p.card);
-    const choices = groups(g.hand, lead.length);
+    if (g.canIntercept) return { type: "intercept" };
+    const table = g.trick.map((p) => p.card);
+    const opening = g.building ? table : [];
+    const lead = g.building ? [] : table;
+    if (!lead.length && g.intercepted)
+      return g.hand.length
+        ? { type: "play", card: g.hand[0] }
+        : { type: "finishLead" };
+    const choices = groups([...opening, ...g.hand], lead.length).filter(
+      (group) => opening.every((c) => group.includes(c)),
+    );
     const unseen = deck(36).filter(
       (c) => !played.includes(c) && !g.hand.includes(c),
     );
@@ -58,12 +65,26 @@ export function decide(
     }
     const scored = choices.map((cards) => ({ cards, score: evaluate(cards) }));
     const cards = scored.reduce((a, b) => (a.score > b.score ? a : b)).cards;
-    if (!lead.length) return { type: "bundle", cards };
+    if (!lead.length) {
+      const card = cards.find((c) => !opening.includes(c));
+      return card ? { type: "play", card } : { type: "finishLead" };
+    }
+    if (g.discarding) {
+      const remaining = g.hand.filter(
+        (c) => !Object.values(g.defense).includes(c),
+      );
+      return {
+        type: "discardOpen",
+        card: remaining.sort((a, b) => cost(a) - cost(b))[0],
+      };
+    }
     const defense = answer(cards);
     if (!defense)
       return Object.keys(g.defense).length
         ? { type: "undoDefense" }
-        : { type: "bundle", cards, response: "discard" };
+        : options.blindDiscard
+          ? { type: "bundle", cards, response: "discard" }
+          : { type: "discardOpen", card: cards[0] };
     // A sweeping six must be visible before any off-suit cards are placed.
     const sweep = options.sweep ? defense.indexOf(wild) : -1;
     const i =

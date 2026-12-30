@@ -74,7 +74,7 @@ async function smoke() {
           state.trump = "♣";
           state.shown = "7♣";
           state.hands = [
-            ["7♦", "К♦", "7♥", "8♥"],
+            ["7♦", "К♦", "Д♥", "8♥"],
             ["8♦", "Т♦", "6♥", "9♥"],
           ];
           state.stock = deck(36).filter((c) => !state.hands.flat().includes(c));
@@ -83,9 +83,29 @@ async function smoke() {
           await db.$disconnect();
         }
         await Promise.all([a.reload(), b.reload()]);
+        const put = async (card: string, step: number) => {
+          await a
+            .locator('[data-card="' + card + '"]:enabled')
+            .dragTo(a.locator(".arena"));
+          for (const page of [a, b])
+            await page.locator('.match[data-step="' + step + '"]').waitFor();
+          assert.equal(await b.locator(".playingcard:enabled").count(), 0);
+        };
+        await a.locator('[data-card="7♦"]:enabled').waitFor();
+        if (process.env.CAPTURE_MOBILE)
+          await a.locator(".hand").screenshot({ path: ".test-hearts.png" });
         await a.locator('[data-card="7♦"]').click();
-        await a.locator('[data-card="К♦"]').click();
-        await a.locator(".bundle-controls .primary").click();
+        assert.equal(
+          await a.locator("[data-card][aria-pressed=true]").count(),
+          0,
+        );
+        await put("7♦", 1);
+        assert(await a.locator('[data-card="Д♥"]').isDisabled());
+        await click(a, "Вернуть последнюю");
+        await a.locator('.match[data-step="2"]').waitFor();
+        await put("7♦", 3);
+        await put("К♦", 4);
+        await click(a, "Завершить заход");
         const cover = (card: string, target: string) =>
           b
             .locator('[data-card="' + card + '"]:enabled')
@@ -98,10 +118,10 @@ async function smoke() {
         await partial.waitFor();
         await click(b, "Отменить защиту");
         await partial.waitFor({ state: "hidden" });
-        await b.locator('.match[data-step="3"]').waitFor();
+        await b.locator('.match[data-step="7"]').waitFor();
         await cover("Т♦", "К♦");
         await partial.waitFor();
-        await b.locator('.match[data-step="4"]').waitFor();
+        await b.locator('.match[data-step="8"]').waitFor();
         await cover("8♦", "7♦");
         await a.locator('[data-motion="collect"]').waitFor();
         assert.equal(await a.locator(".trick .face").count(), 4);
@@ -272,7 +292,7 @@ async function smoke() {
           ),
         );
       let playedPair = false;
-      for (let i = 0; i < 28; i += 2) {
+      for (let i = 0; i < 42; i += 3) {
         await waitStep(i);
         const leader = (await a.locator(".bundle-controls").count()) ? a : b;
         const defender = leader === a ? b : a;
@@ -290,17 +310,18 @@ async function smoke() {
         const cards = pair?.includes("6♠")
           ? ["6♠", names.find((v) => v !== "6♠")!]
           : (pair?.slice(0, 2) ?? [names[0]]);
-        for (const c of cards)
-          await leader.locator('[data-card="' + c + '"]').click();
-        assert.equal(
-          await leader.locator(".playingcard[aria-pressed=true]").count(),
-          cards.length,
-        );
-        await leader
-          .locator(".playingcard[aria-pressed=true]")
-          .first()
-          .dragTo(leader.locator(".arena"));
-        await waitStep(i + 1);
+        for (const [index, c] of cards.entries()) {
+          await leader
+            .locator('[data-card="' + c + '"]:enabled')
+            .dragTo(leader.locator(".arena"));
+          await waitStep(i + index + 1);
+          assert.equal(
+            await defender.locator(".playingcard:enabled").count(),
+            0,
+          );
+        }
+        await click(leader, "Завершить заход");
+        await waitStep(i + cards.length + 1);
         assert.equal(
           await defender.locator(".trick .face").count(),
           cards.length,
@@ -334,7 +355,7 @@ async function smoke() {
         );
         if (cards.length > 1) {
           console.log("Связка и ответ", cards.length);
-          await waitStep(i + 2);
+          await waitStep(i + cards.length + 2);
           assert.equal(
             await leader.getByLabel("Закрытая карта").count(),
             discarded ? cards.length : 0,

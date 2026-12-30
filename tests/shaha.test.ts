@@ -13,6 +13,52 @@ import { covers, canPlace, orderReply } from "../src/game/shaha";
 import { decide } from "../src/game/bot";
 import { config } from "../src/game/core";
 
+function attack(s: ReturnType<typeof start>, cards: Card[], r = shaha) {
+  for (const card of cards) apply(s, r, "0", { type: "play", card });
+  apply(s, r, "0", { type: "finishLead" });
+}
+test("Заход виден по одной карте, ответ только после подтверждения", () => {
+  const s = start();
+  s.hands = [
+    ["6♠", "9♦", "8♦", "К♥"],
+    ["Т♦", "К♦", "7♣", "8♣"],
+  ];
+  const finish = () => apply(s, shaha, "0", { type: "finishLead" });
+  assert.throws(finish, InvalidMove);
+  apply(s, shaha, "0", { type: "play", card: "6♠" });
+  apply(s, shaha, "0", { type: "play", card: "9♦" });
+  const other = view(s, shaha, "1");
+  assert(other.building);
+  assert.deepEqual(
+    other.trick.map((p) => p.card),
+    ["6♠", "9♦"],
+  );
+  assert.equal(s.turn, 0);
+  assert.throws(
+    () => apply(s, shaha, "0", { type: "play", card: "К♥" }),
+    InvalidMove,
+  );
+  assert.throws(
+    () => apply(s, shaha, "1", { type: "cover", target: "9♦", card: "Т♦" }),
+    InvalidMove,
+  );
+  assert.throws(
+    () =>
+      apply(s, shaha, "1", {
+        type: "bundle",
+        cards: ["Т♦", "К♦"],
+        response: "discard",
+      }),
+    InvalidMove,
+  );
+  apply(s, shaha, "0", { type: "undoLead" });
+  assert.deepEqual(s.played, ["6♠"]);
+  assert(s.hands[0].includes("9♦"));
+  finish();
+  assert.equal(s.turn, 1);
+  assert(!view(s, shaha, "1").building);
+  assert.throws(() => apply(s, shaha, "0", { type: "undoLead" }), InvalidMove);
+});
 const opts = shaha.shaha!;
 function start() {
   const s = initial(
@@ -54,16 +100,12 @@ test("Три бубны и шаха против четырёх карт, доб
     ["Т♦", "10♦", "Д♦", "К♦"],
   ];
   const top = s.stock.slice(0, 8);
-  const play = (id: string, cards: Card[]) =>
-    apply(s, shaha, id, {
-      type: "bundle",
-      cards,
-      response: id === "1" ? "discard" : undefined,
-    });
-  assert.throws(() => play("0", ["7♦", "7♦"]), InvalidMove);
-  play("0", [...s.hands[0]]);
-  assert.throws(() => play("1", ["К♦"]), InvalidMove);
-  play("1", [...s.hands[1]]);
+  const discard = (cards: Card[]) =>
+    apply(s, shaha, "1", { type: "bundle", cards, response: "discard" });
+  attack(s, [...s.hands[0]]);
+  assert.throws(() => discard(["К♦"]), InvalidMove);
+  assert.throws(() => discard(["К♦", "К♦", "К♦", "К♦"]), InvalidMove);
+  discard([...s.hands[1]]);
   assert.equal(s.last!.plays.length, 8);
   assert.equal(s.last!.winner, 0);
   assert.equal(s.turn, 0);
@@ -94,7 +136,7 @@ test("Защита проверяет конкретные пары, сброс 
   const lead: Card[] = ["7♦", "К♦"];
   const hand: Card[] = ["8♦", "Т♦", "Т♣", "9♥"];
   s.hands = [[...lead, "8♣", "7♣"], hand];
-  apply(s, shaha, "0", { type: "bundle", cards: lead });
+  attack(s, lead);
   const allowed = (card: Card) =>
     canPlace(lead, {}, "К♦", card, hand, s.trump, opts);
   assert(!allowed("9♥") && !allowed("8♦") && !allowed("Т♣"));
@@ -115,7 +157,7 @@ test("Защита проверяет конкретные пары, сброс 
     InvalidMove,
   );
   assert.throws(
-    () => apply(s, shaha, "1", { type: "bundle", cards: ["8♦", "Т♦"] }),
+    () => apply(s, shaha, "1", { type: "play", card: "8♦" }),
     InvalidMove,
   );
   assert.deepEqual(s, copy);
@@ -130,7 +172,7 @@ test("Защита проверяет конкретные пары, сброс 
     assert.deepEqual(snapshot.defense, { "К♦": "Т♦" });
     assert.deepEqual(snapshot.counts, [2, 3]);
     assert.equal(snapshot.turn, 1);
-    assert.equal(snapshot.step, 2);
+    assert.equal(snapshot.step, 4);
     assert.equal(snapshot.last, null);
   }
   assert.throws(() => apply(s, shaha, "1", first), InvalidMove);
@@ -173,7 +215,7 @@ test("Бот бьёт три карты за три отдельных хода,
     ["Т♦", "К♦", "Д♦", "7♣"],
     ["8♥", "6♠", "9♥", "Д♠"],
   ];
-  apply(s, shaha, "0", { type: "bundle", cards: ["Т♦", "К♦", "Д♦"] });
+  attack(s, ["Т♦", "К♦", "Д♦"]);
   for (let i = 1; i <= 3; i++) {
     const action = decide(
       view(s, shaha, "1"),
@@ -185,7 +227,7 @@ test("Бот бьёт три карты за три отдельных хода,
     if (i === 1) assert.equal(action.card, "6♠");
     apply(s, shaha, "1", action);
     const opponent = view(s, shaha, "0");
-    assert.equal(opponent.step, i + 1);
+    assert.equal(opponent.step, i + 4);
     if (i < 3) {
       assert.equal(Object.keys(opponent.defense).length, i);
       assert.equal(opponent.counts[1], 4 - i);
@@ -203,24 +245,24 @@ test("Перехват до и после захода, возврат карт,
     ["Т♦", "К♦", "7♣", "8♣"],
     ["6♠", "В♥", "8♥", "9♥"],
   ];
-  const intercept = {
-    type: "bundle" as const,
-    cards: [...s.hands[1]],
-    intercept: true,
-  };
+  const intercept = { type: "intercept" as const };
+  const cards = [...s.hands[1]];
   const copy = structuredClone(s);
   apply(copy, shaha, "1", intercept);
-  assert.equal(copy.trick.length, 4);
+  apply(copy, shaha, "1", { type: "play", card: cards[0] });
   assert.throws(
-    () => apply(s, shaha, "0", { type: "bundle", cards: ["Т♦", "7♣"] }),
+    () => apply(copy, shaha, "1", { type: "finishLead" }),
     InvalidMove,
   );
-  apply(s, shaha, "0", { type: "bundle", cards: ["Т♦", "К♦"] });
+  attack(s, ["Т♦", "К♦"]);
   assert.throws(() => apply(s, shaha, "1", intercept), InvalidMove);
-  apply(s, { ...shaha, shaha: { ...opts, takeover: true } }, "1", intercept);
+  const r = { ...shaha, shaha: { ...opts, takeover: true } };
+  apply(s, r, "1", intercept);
   assert.equal(s.hands[0].length, 4);
+  for (const card of cards) apply(s, r, "1", { type: "play", card });
+  apply(s, r, "1", { type: "finishLead" });
   assert.equal(s.trick.length, 4);
-  assert.deepEqual(s.played, intercept.cards);
+  assert.deepEqual(s.played, cards);
 });
 test("Штраф за ноль даже со взятками, пороги, 60:60 и конец на 12", () => {
   for (const [low, award] of [
@@ -259,12 +301,27 @@ test("Закрытый сброс скрыт от получателя и бот
       ["6♠", "9♥", "8♣"],
       ["Т♦", "К♦", "Т♣"],
     ];
-    apply(s, r, "0", { type: "bundle", cards: ["6♠", "9♥"] });
-    apply(s, r, "1", {
-      type: "bundle",
-      cards: ["Т♦", "К♦"],
-      response: "discard",
-    });
+    attack(s, ["6♠", "9♥"], r);
+    if (blindDiscard)
+      apply(s, r, "1", {
+        type: "bundle",
+        cards: ["Т♦", "К♦"],
+        response: "discard",
+      });
+    else {
+      assert.throws(
+        () =>
+          apply(s, r, "1", {
+            type: "bundle",
+            cards: ["Т♦", "К♦"],
+            response: "discard",
+          }),
+        InvalidMove,
+      );
+      apply(s, r, "1", { type: "discardOpen", card: "Т♦" });
+      assert.deepEqual(view(s, r, "0").defense, { "6♠": "Т♦" });
+      apply(s, r, "1", { type: "discardOpen", card: "К♦" });
+    }
     const leader = view(s, r, "0");
     const reply = view(s, r, "1");
     const revealed = ["6♠", "9♥", "Т♦", "К♦"];
@@ -287,7 +344,7 @@ test("Закрытый сброс скрыт от получателя и бот
       blindDiscard ? revealed.slice(0, 2) : revealed,
     );
     assert.deepEqual(knownPlays(s, "1"), revealed);
-    apply(s, r, "0", { type: "bundle", cards: ["8♣"] });
+    attack(s, ["8♣"], r);
     if (blindDiscard)
       assert.doesNotMatch(JSON.stringify(view(s, r, "0")), /Т♦|К♦/);
     apply(s, r, "1", { type: "cover", target: "8♣", card: "Т♣" });

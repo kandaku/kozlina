@@ -383,7 +383,7 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
         state.stock = deck(36).filter((c) => !state.hands.flat().includes(c));
         await db.game.update({
           where: { id: gameId },
-          data: { state, deadline: null },
+          data: { state, deadline: new Date(Date.now() + 60000) },
         });
         const path = "games/" + code;
         const read = () => expect<Room & { play: View }>(d.request(path));
@@ -391,25 +391,33 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
           expect(
             player.request(path + "/move", "POST", { gameId, step, action }),
           );
-        const lead = await play(d, 0, { type: "bundle", cards: ["7♦", "К♦"] });
+        const opening = await play(d, 0, { type: "play", card: "7♦" });
+        const pending = await expect<Room & { play: View }>(
+          (bot ? d : b).request(path),
+        );
+        assert(pending.play.building);
+        assert.equal(pending.play.trick[0].card, "7♦");
+        const second = await play(d, 1, { type: "play", card: "К♦" });
+        assert.equal(second.deadline, opening.deadline);
+        const lead = await play(d, 2, { type: "finishLead" });
         const first = { type: "cover", target: "7♦", card: "8♦" };
-        if (bot) await until(async () => (await read()).play.step >= 2);
-        else await play(b, 1, first);
+        if (bot) await until(async () => (await read()).play.step >= 4);
+        else await play(b, 3, first);
         const partial = await read();
         assert.deepEqual(partial.play.defense, { "7♦": "8♦" });
         assert.equal(partial.play.motion, null);
         assert.equal(partial.play.counts[1], 3);
         if (bot) {
           assert(partial.deadline! >= lead.deadline! + 800);
-          await until(async () => (await read()).play.step >= 3);
+          await until(async () => (await read()).play.step >= 5);
         } else {
           assert.equal(partial.deadline, lead.deadline);
-          await play(b, 2, { type: "undoDefense" });
+          await play(b, 4, { type: "undoDefense" });
           const undo = await read();
           assert.equal(undo.deadline, lead.deadline);
           assert.deepEqual(undo.play.defense, {});
-          await play(b, 3, first);
-          await play(b, 4, { type: "cover", target: "К♦", card: "Т♦" });
+          await play(b, 5, first);
+          await play(b, 6, { type: "cover", target: "К♦", card: "Т♦" });
         }
         const result = await read();
         assert.equal(result.play.last?.winner, 1);

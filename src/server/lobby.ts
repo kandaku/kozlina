@@ -260,14 +260,20 @@ async function advance(
   const settings = rules.parse(r.settings.rules);
   const actor = automatic ? state.ids[autoSeat(state, r)] : id;
   const timedOut = automatic && !r.players.find((p) => p.id === actor)?.isBot;
-  const command = automatic
-    ? decide(
-        view(state, settings, actor),
-        settings,
-        state.sides,
-        knownPlays(state, actor),
-      )
-    : move.parse(input);
+  const command =
+    timedOut &&
+    settings.shaha &&
+    state.trick[0]?.seat === state.turn &&
+    (!state.intercepted || state.trick.length === 4)
+      ? { type: "finishLead" as const }
+      : automatic
+        ? decide(
+            view(state, settings, actor),
+            settings,
+            state.sides,
+            knownPlays(state, actor),
+          )
+        : move.parse(input);
   const stock = state.stock.length;
   try {
     apply(state, settings, actor, command);
@@ -282,6 +288,7 @@ async function advance(
       ? { kind: "deal", until: Date.now() + dealMs, draw: false }
       : (command.type === "play" ||
             command.type === "bundle" ||
+            command.type === "discardOpen" ||
             command.type === "cover") &&
           !state.trick.length
         ? {
@@ -290,7 +297,11 @@ async function advance(
             draw,
           }
         : null;
-  const partial = command.type === "undoDefense" || !!state.defense;
+  const partial =
+    command.type === "undoDefense" ||
+    !!state.defense ||
+    command.type === "undoLead" ||
+    (command.type === "play" && !!settings.shaha);
   // A manual placement or undo never buys extra thinking time.
   const nextDeadline = partial
     ? automatic

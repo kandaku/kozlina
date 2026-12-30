@@ -599,6 +599,11 @@ body:has(.dragghost) {
   inset: auto 1% 1% auto;
   transform: rotate(180deg);
 }
+.illustrated[data-court] b {
+  width: 16%;
+  height: 13%;
+  font-size: 16cqw;
+}
 .playingcard[data-trump="true"]:after {
   right: -3px;
   top: -5px;
@@ -608,7 +613,8 @@ body:has(.dragghost) {
   line-height: 17px;
   width: 17px;
 }
-.trick [data-target] {
+.trick [data-target],
+.trick [data-covered="true"] {
   position: relative;
 }
 .trick [data-legal="true"] > .face {

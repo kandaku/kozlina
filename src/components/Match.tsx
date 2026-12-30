@@ -16,6 +16,7 @@ function Face({ c }: { c: Card }) {
   return (
     <span
       className="face illustrated"
+      data-court={["В", "Д", "К"].includes(rank(c)) ? "" : undefined}
       role="img"
       aria-label={c}
       data-red={"♥♦".includes(suit(c))}
@@ -158,14 +159,7 @@ function Hand({
           className="dragghost"
           style={{ left: drag.x, top: drag.y }}
         >
-          {(defend
-            ? [drag.card]
-            : selected?.includes(drag.card)
-              ? selected
-              : [...(selected ?? []), drag.card]
-          ).map((c) => (
-            <Face key={c} c={c} />
-          ))}
+          <Face c={drag.card} />
         </div>
       )}
     </div>
@@ -195,18 +189,15 @@ function BundleHand({
   const mine = g.turn === g.seat;
   const [notice, notify] = useState("");
   const used = Object.values(placed);
-  const defending = lead.length > 0;
-  const limit = lead.length || cards.length;
-  const valid = (v: Card[]) => v.length > 0 && sameSuit(v);
+  const defending = lead.length > 0 && !g.building;
+  const blind = defending && !!r.shaha?.blindDiscard;
+  const [open, setOpen] = useState(false);
+  const discarding = defending && !blind && (open || g.discarding);
+  const limit = lead.length;
   const allowed =
     busy || !mine
       ? []
-      : cards.filter(
-          (c) =>
-            defending ||
-            selected.includes(c) ||
-            (selected.length < limit && sameSuit([...selected, c])),
-        );
+      : cards.filter((c) => defending || sameSuit([...lead, c]));
   const defend = (card: Card, target?: Card) => {
     if (busy || !mine) return;
     if (
@@ -224,9 +215,6 @@ function BundleHand({
     set([]);
     move({ type: "cover", target, card });
   };
-  const submit = (v: Card[]) => {
-    if (!busy && mine && valid(v)) move({ type: "bundle", cards: v });
-  };
   return (
     <>
       <Hand
@@ -234,92 +222,135 @@ function BundleHand({
         allowed={allowed}
         table={table}
         selected={selected}
-        defend={defending ? defend : undefined}
-        dragging={defending ? dragging : undefined}
-        toggle={(c) => {
-          notify("");
-          if (used.length) {
-            notify("Сначала отмените защиту, чтобы выбрать сброс");
-            return;
-          }
-          if (selected.length === limit && !selected.includes(c)) return;
-          set(
-            selected.includes(c)
-              ? selected.filter((x) => x !== c)
-              : [...selected, c],
-          );
-        }}
+        defend={defending && !discarding ? defend : undefined}
+        dragging={defending && !discarding ? dragging : undefined}
+        toggle={
+          blind
+            ? (c) => {
+                notify("");
+                if (used.length) {
+                  notify("Сначала отмените защиту, чтобы выбрать сброс");
+                  return;
+                }
+                if (selected.length === limit && !selected.includes(c)) return;
+                set(
+                  selected.includes(c)
+                    ? selected.filter((x) => x !== c)
+                    : [...selected, c],
+                );
+              }
+            : undefined
+        }
         play={(c) => {
-          const group = selected.includes(c) ? selected : [...selected, c];
-          if (valid(group)) submit(group);
-          else set(group);
+          if (!busy && mine && (!defending || discarding))
+            move(
+              discarding
+                ? { type: "discardOpen", card: c }
+                : { type: "play", card: c },
+            );
         }}
         trump={(c) => comparable(r, c, g.trump).group === "trump"}
       />
       {!busy && mine && (
         <div className="bundle-controls">
-          <small role="status">
-            {lead.length
-              ? notice ||
-                (selected.length
-                  ? "Для сброса выбрано " + selected.length + " из " + limit
-                  : lead.includes(wild)
-                    ? "Шаху не побить. Выберите для сброса " + limit
-                    : used.includes(wild) && r.shaha?.sweep
-                      ? "Шаха берёт взятку. Доложите любые карты по одной"
-                      : "Побито " +
-                        used.length +
-                        " из " +
-                        limit +
-                        " · Перетащите карту на цель или выберите сброс")
-              : "Выберите карты одной масти · " +
-                selected.length +
-                " из " +
-                limit}
-          </small>
-          <div className="actions">
-            <button
-              disabled={!selected.length && !used.length}
-              onClick={() => {
-                set([]);
-                if (used.length) move({ type: "undoDefense" });
-                notify("");
-              }}
-            >
-              {used.length ? "Отменить защиту" : "Очистить"}
-            </button>
-            {defending ? (
-              selected.length === limit && (
+          {!defending ? (
+            <>
+              <small role="status">
+                {g.intercepted
+                  ? "Перехват · выложите все четыре козыря"
+                  : lead.length
+                    ? allowed.length
+                      ? "Добавьте карту той же масти или завершите заход"
+                      : "Завершите заход, чтобы передать ход"
+                    : "Перетащите первую карту на стол"}
+              </small>
+              <div className="actions">
+                <button
+                  disabled={!lead.length}
+                  onClick={() => move({ type: "undoLead" })}
+                >
+                  Вернуть последнюю
+                </button>
                 <button
                   className="primary"
-                  onClick={() =>
-                    move({
-                      type: "bundle",
-                      response: "discard",
-                      cards: selected,
-                    })
+                  disabled={
+                    !lead.length || (g.intercepted && lead.length !== 4)
                   }
+                  onClick={() => move({ type: "finishLead" })}
                 >
-                  Сбросить · {limit}
+                  Завершить заход
                 </button>
-              )
-            ) : (
-              <button
-                className="primary"
-                disabled={!valid(selected)}
-                onClick={() => submit(selected)}
-              >
-                Выложить · {selected.length}
-              </button>
-            )}
-          </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <small role="status">
+                {notice ||
+                  (discarding
+                    ? "Сбросьте на стол по одной · " +
+                      used.length +
+                      " из " +
+                      limit
+                    : selected.length
+                      ? "Для сброса выбрано " + selected.length + " из " + limit
+                      : lead.includes(wild)
+                        ? "Шаху не побить. Сбросьте карт · " + limit
+                        : used.includes(wild) && r.shaha?.sweep
+                          ? "Шаха берёт взятку. Доложите любые карты по одной"
+                          : "Побито " +
+                            used.length +
+                            " из " +
+                            limit +
+                            " · Перетащите карту на цель")}
+              </small>
+              <div className="actions">
+                {(blind || used.length > 0) && (
+                  <button
+                    disabled={!selected.length && !used.length}
+                    onClick={() => {
+                      set([]);
+                      if (used.length) move({ type: "undoDefense" });
+                      notify("");
+                    }}
+                  >
+                    {used.length
+                      ? discarding
+                        ? "Отменить сброс"
+                        : "Отменить защиту"
+                      : "Очистить"}
+                  </button>
+                )}
+                {!blind && !used.length && (
+                  <button
+                    onClick={() => {
+                      notify("");
+                      setOpen(!open);
+                    }}
+                  >
+                    {open ? "Отменить сброс" : "Сбросить открыто"}
+                  </button>
+                )}
+                {blind && selected.length === limit && (
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      move({
+                        type: "bundle",
+                        response: "discard",
+                        cards: selected,
+                      })
+                    }
+                  >
+                    Сбросить · {limit}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
       {!busy && g.canIntercept && (
-        <button
-          className="primary"
-          onClick={() => move({ type: "bundle", cards, intercept: true })}
-        >
+        <button className="primary" onClick={() => move({ type: "intercept" })}>
           Перехватить ход · 4 козыря
         </button>
       )}
@@ -414,7 +445,8 @@ export default function Match({
   const busy = animating || !connected || state.revision < revision;
   const mine = g.turn === g.seat;
   const done = g.phase === "round" || g.phase === "over";
-  const active = !!r.shaha && mine && !busy && g.trick.length > 0;
+  const active =
+    !!r.shaha && mine && !busy && !g.building && g.trick.length > 0;
   const draft = active && hover?.step === g.step ? hover : undefined;
   const placed = g.defense ?? {};
   const strong = (c: Card) => comparable(r, c, g.trump);
@@ -555,7 +587,9 @@ export default function Match({
                       : "Выбирает " + player(g.turn).nickname
                     : mine
                       ? "Ваш ход"
-                      : "Ходит " + player(g.turn).nickname}
+                      : g.building
+                        ? player(g.turn).nickname + " выкладывает карты"
+                        : "Ходит " + player(g.turn).nickname}
             </h2>
             {!animating &&
               state.until &&
@@ -657,8 +691,10 @@ export default function Match({
               {!animating && mine && g.phase === "play"
                 ? r.shaha
                   ? active
-                    ? "Тяните для защиты · Нажимайте для сброса"
-                    : "Нажмите для выбора или тяните на стол"
+                    ? r.shaha.blindDiscard
+                      ? "Тяните для защиты · Нажимайте для сброса"
+                      : "Перетаскивайте по одной карте"
+                    : "Выкладывайте по одной карте"
                   : "Перетащите карту на стол"
                 : "Ваша рука"}
             </small>

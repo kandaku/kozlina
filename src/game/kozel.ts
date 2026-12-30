@@ -25,9 +25,12 @@ export const move = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("bundle"),
     cards: z.array(card).min(1).max(4),
-    intercept: z.boolean().optional(),
-    response: z.literal("discard").optional(),
+    response: z.literal("discard"),
   }),
+  z.strictObject({ type: z.literal("finishLead") }),
+  z.strictObject({ type: z.literal("undoLead") }),
+  z.strictObject({ type: z.literal("intercept") }),
+  z.strictObject({ type: z.literal("discardOpen"), card }),
   z.strictObject({ type: z.literal("cover"), target: card, card }),
   z.strictObject({ type: z.literal("undoDefense") }),
   z.strictObject({ type: z.literal("play"), card }),
@@ -45,6 +48,7 @@ type Result = {
 };
 type State = {
   defense?: Defense;
+  discarding?: boolean;
   intercepted?: boolean;
   drawnCount?: number;
   motion?: Motion | null;
@@ -78,6 +82,7 @@ function next(s: State, seat: number, r: Rules) {
 }
 function deal(s: State, r: Rules) {
   delete s.defense;
+  delete s.discarding;
   s.intercepted = false;
   s.drawnCount = 0;
   s.played = [];
@@ -242,55 +247,41 @@ export function finish(s: State, r: Rules) {
   }
 }
 export class InvalidMove extends Error {}
+function building(s: State) {
+  return s.trick[0]?.seat === s.turn;
+}
 export function canIntercept(s: State, r: Rules, seat: number) {
   return (
     !!r.shaha &&
     s.phase === "play" &&
     !s.intercepted &&
+    !building(s) &&
     !s.defense &&
     fourTrumps(s.hands[seat], s.trump) &&
     (s.trick.length ? r.shaha.takeover && seat === s.turn : seat !== s.turn)
   );
 }
-function bundle(
+function reply(
   s: State,
   r: Rules,
   seat: number,
   cards: Card[],
-  intercept: boolean,
-  response?: "defend" | "discard",
+  takes: boolean,
 ) {
   const hand = s.hands[seat];
+  const lead = s.trick.map((p) => p.card);
   if (
-    s.phase !== "play" ||
     !r.shaha ||
-    !cards.length ||
-    cards.length > 4 ||
+    s.phase !== "play" ||
+    s.turn !== seat ||
+    building(s) ||
+    !lead.length ||
+    lead.length !== cards.length ||
     new Set(cards).size !== cards.length ||
     !cards.every((c) => hand.includes(c))
   )
-    throw new InvalidMove("Проверьте выбранные карты");
-  if (response && (intercept || !s.trick.length))
-    throw new InvalidMove("Нет карт для ответа");
-  if (intercept) {
-    if (cards.length !== 4 || !canIntercept(s, r, seat))
-      throw new InvalidMove("Сейчас нельзя перехватить ход");
-    for (const p of s.trick) s.hands[p.seat].push(p.card);
-    if (s.trick.length) s.played?.splice(-s.trick.length);
-    s.trick = [];
-    s.intercepted = true;
-  } else if (seat !== s.turn)
-    throw new InvalidMove("Сейчас ход другого игрока");
-  const lead = s.trick.map((p) => p.card);
-  if (lead.length ? lead.length !== cards.length : !sameSuit(cards))
-    throw new InvalidMove(
-      lead.length
-        ? "Ответьте тем же количеством карт"
-        : "В заходе можно сочетать только одну масть и шаху",
-    );
-  if (lead.length && !response)
-    throw new InvalidMove("Побейте карты по одной или выберите сброс");
-  const takes = response === "defend";
+    throw new InvalidMove("Проверьте карты ответа");
+  delete s.discarding;
   if (takes && !beatsInOrder(lead, cards, hand, s.trump, r.shaha))
     throw new InvalidMove(
       "Проверьте, какой картой вы бьёте каждую карту захода",
@@ -301,7 +292,7 @@ function bundle(
   (s.played ??= []).push(...cards);
   s.step++;
   s.turn = 1 - seat;
-  if (!lead.length) return s;
+
   if (!takes && r.shaha.blindDiscard) {
     s.hidden ??= s.ids.map(() => []);
     s.hidden[1 - seat].push(...cards);
@@ -316,17 +307,99 @@ export function apply(s: State, r: Rules, id: string, action: Move) {
     s.step++;
     return deal(s, r);
   }
-  if (action.type === "cover" || action.type === "undoDefense") {
-    if (!r.shaha || s.phase !== "play" || seat !== s.turn || !s.trick.length)
+  if (action.type === "intercept") {
+    if (!canIntercept(s, r, seat))
+      throw new InvalidMove("Сейчас нельзя перехватить ход");
+    for (const p of s.trick) s.hands[p.seat].push(p.card);
+    if (s.trick.length) s.played?.splice(-s.trick.length);
+    s.trick = [];
+    s.turn = seat;
+    s.intercepted = true;
+    s.step++;
+    return s;
+  }
+  if (
+    action.type === "finishLead" ||
+    action.type === "undoLead" ||
+    (r.shaha && action.type === "play")
+  ) {
+    if (
+      !r.shaha ||
+      s.phase !== "play" ||
+      seat !== s.turn ||
+      (s.trick.length && !building(s))
+    )
+      throw new InvalidMove("Сейчас нельзя заходить");
+    if (action.type === "play") {
+      const hand = s.hands[seat];
+      if (
+        !hand.includes(action.card) ||
+        !sameSuit([...s.trick.map((p) => p.card), action.card])
+      )
+        throw new InvalidMove("Добавьте карту той же масти или шаху");
+      hand.splice(hand.indexOf(action.card), 1);
+      s.trick.push({ seat, card: action.card });
+      (s.played ??= []).push(action.card);
+    } else {
+      if (!s.trick.length) throw new InvalidMove("Сначала положите карту");
+      if (action.type === "undoLead") {
+        s.hands[seat].push(s.trick.pop()!.card);
+        s.played?.pop();
+      } else {
+        if (s.intercepted && s.trick.length !== 4)
+          throw new InvalidMove("Для перехвата нужны все четыре козыря");
+        s.turn = 1 - seat;
+      }
+    }
+    s.step++;
+    return s;
+  }
+  if (
+    action.type === "cover" ||
+    action.type === "undoDefense" ||
+    action.type === "discardOpen"
+  ) {
+    if (
+      !r.shaha ||
+      s.phase !== "play" ||
+      seat !== s.turn ||
+      !s.trick.length ||
+      building(s)
+    )
       throw new InvalidMove("Сейчас нельзя защищаться");
     if (action.type === "undoDefense") {
       if (!s.defense) throw new InvalidMove("Нет выложенных карт");
       delete s.defense;
+      delete s.discarding;
       s.step++;
       return s;
     }
     const lead = s.trick.map((p) => p.card);
+    if (action.type === "discardOpen") {
+      const used = Object.values(s.defense ?? {});
+      if (
+        r.shaha.blindDiscard ||
+        (s.defense && !s.discarding) ||
+        !s.hands[seat].includes(action.card) ||
+        used.includes(action.card)
+      )
+        throw new InvalidMove("Сейчас нельзя сбросить карту");
+      const next: Defense = { ...s.defense, [lead[used.length]]: action.card };
+      if (used.length + 1 === lead.length)
+        return reply(
+          s,
+          r,
+          seat,
+          lead.map((c) => next[c]!),
+          false,
+        );
+      s.defense = next;
+      s.discarding = true;
+      s.step++;
+      return s;
+    }
     if (
+      s.discarding ||
       !canPlace(
         lead,
         s.defense ?? {},
@@ -341,30 +414,23 @@ export function apply(s: State, r: Rules, id: string, action: Move) {
     // Keep the original hand until the last cover so cancellation and suit checks use the same cards.
     const next: Defense = { ...s.defense, [action.target]: action.card };
     if (lead.every((c) => next[c]))
-      return bundle(
+      return reply(
         s,
         r,
         seat,
         lead.map((c) => next[c]!),
-        false,
-        "defend",
+        true,
       );
     s.defense = next;
     s.step++;
     return s;
   }
   if (s.defense) throw new InvalidMove("Сначала отмените защиту");
-  if (action.type === "bundle")
-    return bundle(
-      s,
-      r,
-      seat,
-      action.cards,
-      !!action.intercept,
-      action.response,
-    );
-  if (r.shaha && action.type === "play")
-    return bundle(s, r, seat, [action.card], false);
+  if (action.type === "bundle") {
+    if (!r.shaha?.blindDiscard || action.response !== "discard")
+      throw new InvalidMove("Сбрасывайте карты по одной");
+    return reply(s, r, seat, action.cards, false);
+  }
   if (seat !== s.turn) throw new InvalidMove("Сейчас ход другого игрока");
   if (action.type === "choose") {
     if (s.phase !== "choose") throw new InvalidMove("Козырь уже определён");
@@ -437,6 +503,8 @@ export function view(s: State, r: Rules, id: string) {
     turn,
     trick,
     defense: s.defense ?? {},
+    building: !!r.shaha && building(s),
+    discarding: !!s.discarding,
     last: last && {
       winner: last.winner,
       points: conceal ? null : last.points,
