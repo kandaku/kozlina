@@ -1,6 +1,14 @@
 import { useEffect, useState, useRef, type RefObject } from "react";
 import type { View, Move } from "../game/kozel";
-import { Card, comparable, rank, rules, suit, suits } from "../game/rules";
+import {
+  Card,
+  comparable,
+  rank,
+  rules,
+  suit,
+  suits,
+  trumps,
+} from "../game/rules";
 import type { Room } from "../shared";
 import { Summary } from "./Variants";
 import CardMotion from "./CardMotion";
@@ -543,32 +551,45 @@ export default function Match({
       ) : (
         <>
           <div className="arena" ref={table}>
-            <div className="opponents">
-              {Array.from({ length: room.players.length - 1 }, (_, i) => {
-                const seat = (g.seat + i + 1) % room.players.length,
-                  p = player(seat);
-                return (
-                  <div
-                    key={p.id}
-                    data-place={seat}
-                    data-team={p.team}
-                    className={
-                      seat === g.turn && (!animating || collecting)
-                        ? "active"
-                        : ""
-                    }
-                  >
-                    <b>{p.nickname}</b>
-                    <small>
-                      {!p.online
-                        ? "Нет связи"
-                        : (p.team ? "К" + p.team + " · " : "") +
-                          "Карт " +
-                          g.counts[seat]}
-                    </small>
-                  </div>
-                );
-              })}
+            <div className="table-head">
+              <div className="opponents">
+                {Array.from({ length: room.players.length - 1 }, (_, i) => {
+                  const seat = (g.seat + i + 1) % room.players.length,
+                    p = player(seat);
+                  return (
+                    <div
+                      key={p.id}
+                      data-place={seat}
+                      data-team={p.team}
+                      className={
+                        seat === g.turn && (!animating || collecting)
+                          ? "active"
+                          : ""
+                      }
+                    >
+                      <b>{p.nickname}</b>
+                      <small>
+                        {!p.online
+                          ? "Нет связи"
+                          : (p.team ? "К" + p.team + " · " : "") +
+                            "Карт " +
+                            g.counts[seat]}
+                      </small>
+                    </div>
+                  );
+                })}
+              </div>
+              {g.trump && (
+                <div
+                  className="trump-marker"
+                  role="img"
+                  aria-label={"Козырь — " + trumps[g.trump]}
+                  data-red={"♥♦".includes(g.trump)}
+                >
+                  <strong>{g.trump}</strong>
+                  Козырь
+                </div>
+              )}
             </div>
             <h2 role="status">
               {collecting && last

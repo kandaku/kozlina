@@ -105,6 +105,24 @@ async function smoke() {
         await a.locator('.match[data-step="2"]').waitFor();
         await put("Д♦", 3);
         await put("К♦", 4);
+        for (const page of [a, b]) {
+          const marker = page.getByRole("img", { name: "Козырь — Пики ♠" });
+          await marker.waitFor();
+          const box = await marker.boundingBox(),
+            trick = await page.locator(".trick").boundingBox(),
+            arena = await page.locator(".arena").boundingBox();
+          assert(box && trick && arena);
+          assert(
+            box.y + box.height <= trick.y &&
+              box.x + box.width <= arena.x + arena.width,
+          );
+          if (process.env.CAPTURE_MOBILE)
+            await page
+              .locator(".arena")
+              .screenshot({
+                path: page === a ? ".test-trump.png" : ".test-trump-mobile.png",
+              });
+        }
         await click(a, "Завершить заход");
         const cover = (card: string, target: string) =>
           b
