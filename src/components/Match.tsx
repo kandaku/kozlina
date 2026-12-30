@@ -200,7 +200,9 @@ function BundleHand({
               ? valid(selected)
                 ? wins
                   ? "Вы заберёте взятку"
-                  : "Взятка достанется сопернику"
+                  : r.shaha?.blindDiscard
+                    ? "Сброс рубашкой вверх"
+                    : "Взятка достанется сопернику"
                 : "Ответьте картами · " + selected.length + " из " + limit
               : "Выберите карты одной масти · " +
                 selected.length +
@@ -359,7 +361,8 @@ export default function Match({
               {g.score[i]} / {r.target}
             </strong>
             <small>
-              Очки {value} · Взятки {g.tricks[i]}
+              {value === null ? "Очки скрыты до конца кона" : "Очки " + value} ·
+              Взятки {g.tricks[i]}
             </small>
           </div>
         ))}
@@ -443,8 +446,9 @@ export default function Match({
                   (last.winner === g.seat
                     ? "Вы"
                     : player(last.winner).nickname) +
-                  " +" +
-                  last.points
+                  (last.points === null
+                    ? " · закрытый сброс"
+                    : " +" + last.points)
                 : animating
                   ? "Раздача карт"
                   : g.phase === "choose"
@@ -495,14 +499,24 @@ export default function Match({
                 }
               >
                 {plays.length ? (
-                  plays.map((p) => (
+                  plays.map((p, i) => (
                     <div
-                      key={p.card}
+                      key={p.card ?? i}
                       className={
                         collecting && last?.winner === p.seat ? "won" : ""
                       }
                     >
-                      <Face c={p.card} />
+                      {p.card && !("faceDown" in p && p.faceDown) ? (
+                        <Face c={p.card} />
+                      ) : (
+                        <span
+                          className="face card-back"
+                          role="img"
+                          aria-label="Закрытая карта"
+                        >
+                          ♣
+                        </span>
+                      )}
                       <small>
                         {p.seat === g.seat ? "Вы" : player(p.seat).nickname}
                       </small>
@@ -557,12 +571,17 @@ export default function Match({
       {last && !collecting && (
         <div className="last">
           <b>
-            Взятка · {player(last.winner).nickname} +{last.points}
+            Взятка · {player(last.winner).nickname}
+            {last.points === null ? " · закрытый сброс" : " +" + last.points}
           </b>
           <div>
-            {last.plays.map((p) => (
-              <span key={p.card} title={player(p.seat).nickname}>
-                {p.card}
+            {last.plays.map((p, i) => (
+              <span
+                key={p.card ?? i}
+                title={player(p.seat).nickname}
+                aria-label={p.card ? undefined : "Закрытая карта"}
+              >
+                {p.card ?? "🂠"}
               </span>
             ))}
           </div>

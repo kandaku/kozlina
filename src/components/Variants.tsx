@@ -109,7 +109,10 @@ export function ShahaText({
         {options.fill
           ? "Если масти не хватает, используйте все её карты и дополните ответ козырями."
           : "Козырять можно только при полном отсутствии масти."}{" "}
-        Порядок выбора не важен. Если не перебили всё, карты забирает ходивший.
+        Порядок выбора не важен. Если не перебили всё, карты забирает ходивший.{" "}
+        {options.blindDiscard
+          ? "Сброс ложится рубашкой вверх. Соперник видит только количество карт и узнает свой точный счёт в конце кона."
+          : "Сброс виден обоим игрокам."}
       </p>
       <p>
         {options.sweep
@@ -323,24 +326,27 @@ export default function Variants({ r, set, mode }: Props) {
       {r.shaha ? (
         <>
           <b>Дуэль с шахой · 36 карт</b>
-          {(["sweep", "takeover", "fill"] as const).map((key) => (
-            <label key={key} className="toggle">
-              <input
-                type="checkbox"
-                checked={r.shaha![key]}
-                onChange={(e) =>
-                  update({ shaha: { ...r.shaha!, [key]: e.target.checked } })
-                }
-              />
-              {
+          {(["sweep", "takeover", "fill", "blindDiscard"] as const).map(
+            (key) => (
+              <label key={key} className="toggle">
+                <input
+                  type="checkbox"
+                  checked={!!r.shaha![key]}
+                  onChange={(e) =>
+                    update({ shaha: { ...r.shaha!, [key]: e.target.checked } })
+                  }
+                />
                 {
-                  sweep: "Шаха в ответе забирает всю взятку",
-                  takeover: "Перехват четырьмя козырями даже после захода",
-                  fill: "Дополнять недостающую масть козырями",
-                }[key]
-              }
-            </label>
-          ))}
+                  {
+                    sweep: "Шаха в ответе забирает всю взятку",
+                    takeover: "Перехват четырьмя козырями даже после захода",
+                    fill: "Дополнять недостающую масть козырями",
+                    blindDiscard: "Сброс рубашкой вверх",
+                  }[key]
+                }
+              </label>
+            ),
+          )}
           <small>
             Чтобы настроить другую колоду, старшинство или счёт, выберите другой
             вариант в поле «Взять за основу».

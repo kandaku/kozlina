@@ -27,6 +27,7 @@ export const rules = z
         sweep: z.boolean(),
         takeover: z.boolean(),
         fill: z.boolean(),
+        blindDiscard: z.boolean().optional(),
       })
       .optional(),
     name: variantName,
@@ -92,7 +93,7 @@ const classic: Rules = {
 export const shaha: Rules = {
   ...classic,
   name: "Козёл с шахой",
-  shaha: { sweep: true, takeover: false, fill: true },
+  shaha: { sweep: true, takeover: false, fill: true, blindDiscard: true },
   hand: 4,
   trump: "random",
   permanent: ["6♠"],

@@ -16,6 +16,7 @@ import {
   InvalidMove,
   GameState,
   canIntercept,
+  knownPlays,
 } from "../game/kozel";
 import { isDeepStrictEqual } from "node:util";
 import { modes, team } from "../game/modes";
@@ -264,7 +265,7 @@ async function advance(
         view(state, settings, actor),
         settings,
         state.sides,
-        state.played ?? [],
+        knownPlays(state, actor),
       )
     : move.parse(input);
   const stock = state.stock.length;

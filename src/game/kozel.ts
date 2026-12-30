@@ -39,6 +39,8 @@ type State = {
   drawnCount?: number;
   motion?: Motion | null;
   played?: Card[];
+  // Cards hidden from each recipient, retained across tricks for bot memory.
+  hidden?: Card[][];
   autoSeat?: number | null;
   ids: string[];
   sides: number[];
@@ -68,6 +70,7 @@ function deal(s: State, r: Rules) {
   s.intercepted = false;
   s.drawnCount = 0;
   s.played = [];
+  s.hidden = s.ids.map(() => []);
   s.autoSeat = null;
   const n = s.ids.length;
   const cards = deck(r.size);
@@ -277,6 +280,10 @@ function bundle(
   s.step++;
   s.turn = 1 - seat;
   if (!lead.length) return s;
+  if (!takes && r.shaha.blindDiscard) {
+    s.hidden ??= s.ids.map(() => []);
+    s.hidden[1 - seat].push(...cards);
+  }
   return resolveTrick(s, r, takes ? seat : 1 - seat);
 }
 export function apply(s: State, r: Rules, id: string, action: Move) {
@@ -333,6 +340,10 @@ function resolveTrick(s: State, r: Rules, winner: number) {
   if (ended) finish(s, r);
   return s;
 }
+export function knownPlays(s: State, id: string) {
+  const hidden = s.hidden?.[s.ids.indexOf(id)];
+  return (s.played ?? []).filter((c) => !hidden?.includes(c));
+}
 export function view(s: State, r: Rules, id: string) {
   const seat = s.ids.indexOf(id);
   if (seat < 0) throw new InvalidMove("Нет доступа");
@@ -351,14 +362,27 @@ export function view(s: State, r: Rules, id: string) {
     step,
     double,
   } = s;
+  const hidden = s.hidden?.[seat] ?? [];
+  const blind = !!r.shaha?.blindDiscard && last?.plays[0].seat === last?.winner;
+  const conceal = blind && last?.winner === seat;
   return {
     phase,
     turn,
     trick,
-    last,
+    last: last && {
+      winner: last.winner,
+      points: conceal ? null : last.points,
+      plays: last.plays.map(({ seat: owner, card }) => ({
+        seat: owner,
+        card: conceal && owner !== seat ? null : card,
+        faceDown: blind && owner !== last.winner,
+      })),
+    },
     trump,
     shown,
-    points,
+    points: points.map((value, i) =>
+      phase === "play" && hidden.length && i === seat ? null : value,
+    ),
     tricks,
     score,
     history,

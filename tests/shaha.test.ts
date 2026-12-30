@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apply, initial, view, finish, InvalidMove } from "../src/game/kozel";
+import {
+  apply,
+  initial,
+  view,
+  finish,
+  InvalidMove,
+  knownPlays,
+} from "../src/game/kozel";
 import { Card, deck, rules, shaha, suit } from "../src/game/rules";
 import { covers } from "../src/game/shaha";
 import { decide } from "../src/game/bot";
@@ -129,14 +136,61 @@ test("Штраф за ноль даже со взятками, пороги, 60:
   assert.equal(s.phase, "over");
   assert.deepEqual(s.winners, [1]);
 });
+test("Закрытый сброс скрыт от получателя и бота, очки возвращаются в конце кона", () => {
+  for (const blindDiscard of [true, false, undefined]) {
+    const r = rules.parse({ ...shaha, shaha: { ...opts, blindDiscard } });
+    const s = start();
+    s.stock = [];
+    s.shown = "7♣";
+    s.trump = "♣";
+    s.hands = [
+      ["6♠", "9♥", "8♣"],
+      ["Т♦", "К♦", "Т♣"],
+    ];
+    apply(s, r, "0", { type: "bundle", cards: ["6♠", "9♥"] });
+    apply(s, r, "1", { type: "bundle", cards: ["Т♦", "К♦"] });
+    const leader = view(s, r, "0");
+    const reply = view(s, r, "1");
+    const revealed = ["6♠", "9♥", "Т♦", "К♦"];
+    assert.deepEqual(
+      leader.last!.plays.map((p) => p.card),
+      blindDiscard ? ["6♠", "9♥", null, null] : revealed,
+    );
+    assert.deepEqual(
+      reply.last!.plays.map((p) => p.card),
+      revealed,
+    );
+    assert.deepEqual(
+      reply.last!.plays.map((p) => p.faceDown),
+      [false, false, !!blindDiscard, !!blindDiscard],
+    );
+    assert.equal(leader.last!.points, blindDiscard ? null : 15);
+    assert.deepEqual(leader.points, [blindDiscard ? null : 15, 0]);
+    assert.deepEqual(
+      knownPlays(s, "0"),
+      blindDiscard ? revealed.slice(0, 2) : revealed,
+    );
+    assert.deepEqual(knownPlays(s, "1"), revealed);
+    apply(s, r, "0", { type: "bundle", cards: ["8♣"] });
+    if (blindDiscard)
+      assert.doesNotMatch(JSON.stringify(view(s, r, "0")), /Т♦|К♦/);
+    apply(s, r, "1", { type: "bundle", cards: ["Т♣"] });
+    assert.deepEqual(view(s, r, "0").points, [15, 11]);
+    assert.equal(view(s, r, "0").last!.plays[1].card, "Т♣");
+    apply(s, r, "0", { type: "next" });
+    assert.deepEqual(view(s, r, "0").points, [0, 0]);
+    assert.deepEqual(s.hidden, [[], []]);
+  }
+});
 test("Дуэли ботов со всеми сочетаниями правил, без потери карт", () => {
-  for (let flags = 0; flags < 8; flags++) {
+  for (let flags = 0; flags < 16; flags++) {
     const r = {
       ...shaha,
       shaha: {
         sweep: !!(flags & 1),
         fill: !!(flags & 2),
         takeover: !!(flags & 4),
+        blindDiscard: !!(flags & 8),
       },
     };
     const s = start();
@@ -149,7 +203,7 @@ test("Дуэли ботов со всеми сочетаниями правил,
       }
       const actor = String(s.turn);
       const g = view(s, r, actor);
-      apply(s, r, actor, decide(g, r, s.sides, s.played!));
+      apply(s, r, actor, decide(g, r, s.sides, knownPlays(s, actor)));
       const all = [...s.stock, ...s.played!, ...s.hands.flat()];
       assert.equal(all.length, 36);
       assert.equal(new Set(all).size, 36);

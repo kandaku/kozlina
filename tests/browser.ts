@@ -252,10 +252,18 @@ async function smoke() {
         await reply.first().click();
         await reply.first().click();
         assert.equal(await reply.first().getAttribute("aria-pressed"), "false");
-        for (let j = 0; j < cards.length; j++)
-          await reply.nth(j + 1).click();
-        await defender.locator(".bundle-controls .primary").click();
+        for (let j = 0; j < cards.length; j++) await reply.nth(j + 1).click();
+        const submit = defender.locator(".bundle-controls .primary");
+        const discarded = (await submit.innerText()).includes("Сбросить");
+        await submit.click();
         await defender.locator('[data-motion="collect"]').waitFor();
+        await leader.locator('[data-motion="collect"]').waitFor();
+        for (const p of [leader, defender]) {
+          assert.equal(
+            await p.locator(".trick .card-back").count(),
+            discarded ? cards.length : 0,
+          );
+        }
         assert.equal(
           await defender.locator(".trick .face").count(),
           2 * cards.length,
@@ -263,6 +271,10 @@ async function smoke() {
         if (cards.length > 1) {
           console.log("Связка и ответ", cards.length);
           await waitStep(i + 2);
+          assert.equal(
+            await leader.getByLabel("Закрытая карта").count(),
+            discarded ? cards.length : 0,
+          );
           for (const p of [a, b])
             assert.equal(await p.locator(".playingcard").count(), 4);
           playedPair = true;
@@ -278,6 +290,9 @@ async function smoke() {
       await b.waitForURL(url + "/");
       await click(b, "Создать лобби");
       await b.getByRole("dialog").getByText("1×1", { exact: true }).click();
+      const blind = b.getByLabel("Сброс рубашкой вверх");
+      assert(await blind.isChecked());
+      await blind.uncheck();
       await b
         .getByLabel("Перехват четырьмя козырями", { exact: false })
         .check();

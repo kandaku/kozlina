@@ -483,6 +483,7 @@ body:has(.dragghost) {
   pointer-events: none;
   z-index: 3;
 }
+.face.card-back,
 .card-motion i,
 .deal-pack {
   display: grid;
@@ -493,6 +494,13 @@ body:has(.dragghost) {
   outline: 1px solid #ddbd7c;
   outline-offset: -6px;
   color: #f2d69f;
+}
+.face.card-back {
+  justify-content: center;
+  padding: 0;
+}
+.card-motion i,
+.deal-pack {
   font: 26px Georgia;
   width: 48px;
   height: 68px;
