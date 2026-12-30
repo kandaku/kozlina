@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import type { Motion } from "./timing";
 import { z } from "zod";
 import type { Participant } from "./core";
 import {
@@ -28,6 +29,7 @@ type Result = {
   draw: boolean;
 };
 type State = {
+  motion?: Motion | null;
   played?: Card[];
   autoSeat?: number | null;
   ids: string[];
@@ -278,6 +280,8 @@ export function view(s: State, r: Rules, id: string) {
     step,
     double,
     seat,
+    motion: s.motion ?? null,
+    drawn: s.motion?.draw ? s.hands[seat].at(-1) : undefined,
     counts: s.hands.map((h) => h.length),
     autoSeat: s.autoSeat ?? null,
     stock: s.stock.length,

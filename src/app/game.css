@@ -472,3 +472,57 @@ body:has(.dragghost) {
     grid-column: 1/-1;
   }
 }
+
+.match {
+  position: relative;
+}
+.card-motion {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.card-motion i,
+.deal-pack {
+  display: grid;
+  place-items: center;
+  background: repeating-linear-gradient(45deg, #244b46 0 3px, #163832 3px 6px);
+  border: 3px solid #fff3da;
+  border-radius: 7px;
+  outline: 1px solid #ddbd7c;
+  outline-offset: -6px;
+  color: #f2d69f;
+  font: 26px Georgia;
+  width: 48px;
+  height: 68px;
+  box-shadow: 0 4px 9px #0006;
+}
+.card-motion i {
+  position: absolute;
+  left: -24px;
+  top: -34px;
+  opacity: 0;
+}
+.deal-pack {
+  transform: rotate(-8deg);
+  box-shadow:
+    2px 2px #c8b58c,
+    4px 4px #fcf1d8,
+    6px 6px #b19d75,
+    7px 8px 10px #0006;
+}
+.trick .won .face {
+  outline: 3px solid var(--gold);
+  box-shadow: 0 0 20px #ffc55c8a;
+}
+.trick .won small {
+  color: var(--gold);
+  font-weight: bold;
+}
+.match[data-motion="collect"] .trick > div {
+  animation: none;
+}
+.match[data-motion="collect"] h2 {
+  overflow-wrap: anywhere;
+}

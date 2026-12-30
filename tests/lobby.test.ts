@@ -284,6 +284,9 @@ test("PostgreSQL, API и Socket.IO", { timeout: 90000 }, async (t) => {
           step: 0,
           action: { type: "play", card: c },
         });
+      assert.equal(hand.motion?.kind, "deal");
+      await expect(play(actor, state.allowed[0]), 409);
+      await delay(Math.max(0, hand.motion!.until - Date.now() + 10));
       await expect(play(opponent, wrong), 409);
       await expect(play(actor, wrong), 409);
       await expect(play(other, state.allowed[0]), 403);
@@ -296,7 +299,28 @@ test("PostgreSQL, API и Socket.IO", { timeout: 90000 }, async (t) => {
         play(actor, state.allowed[0]),
       ]);
       assert.deepEqual(moves.map((v) => v.status).sort(), [200, 409]);
-      assert.equal((await read(opponent)).step, 1);
+      const reply = await read(opponent);
+      assert.equal(reply.step, 1);
+      await expect(
+        opponent.request(url + "/move", "POST", {
+          gameId: started.gameId,
+          step: 1,
+          action: { type: "play", card: reply.allowed[0] },
+        }),
+      );
+      const pause = await read(actor);
+      assert.equal(pause.motion?.kind, "collect");
+      assert(pause.motion?.draw);
+      assert(pause.motion.until > Date.now() + 2000);
+      const winner = pause.turn === hand.seat ? d : a;
+      await expect(
+        winner.request(url + "/move", "POST", {
+          gameId: started.gameId,
+          step: 2,
+          action: { type: "play", card: (await read(winner)).allowed[0] },
+        }),
+        409,
+      );
       await expect(
         a.request(url + "/return", "POST", { gameId: started.gameId }),
         403,
@@ -324,6 +348,7 @@ test("PostgreSQL, API и Socket.IO", { timeout: 90000 }, async (t) => {
       await expect(p.cmd(code, "ready", { isReady: true }));
     const started = await expect(d.cmd(code, "start"));
     assert(started.deadline);
+    await delay(1850);
     const game = () =>
       expect<Room & { play: View }>(b.request("games/" + code));
     await db.game.update({

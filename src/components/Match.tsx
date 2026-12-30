@@ -3,6 +3,7 @@ import type { View, Move } from "../game/kozel";
 import { Card, comparable, rank, rules, suit, suits } from "../game/rules";
 import type { Room } from "../shared";
 import { Summary } from "./Variants";
+import CardMotion from "./CardMotion";
 
 function Face({ c }: { c: Card }) {
   return (
@@ -64,6 +65,7 @@ function Hand({
           type="button"
           className={"playingcard" + (drag?.card === c ? " lifted" : "")}
           key={c}
+          data-card={c}
           aria-label={"Сыграть " + c}
           disabled={!allowed.includes(c)}
           data-trump={trump(c)}
@@ -131,6 +133,7 @@ export default function Match({
     play: View;
     revision: number;
     until: number | null;
+    remaining: number;
   }>();
   const table = useRef<HTMLDivElement>(null);
   const [retry, refresh] = useState(0);
@@ -149,6 +152,10 @@ export default function Match({
         if (!controller.signal.aborted) {
           set({
             ...data,
+            remaining: Math.max(
+              0,
+              (data.play.motion?.until ?? 0) - data.serverTime,
+            ),
             until: data.deadline
               ? Date.now() + data.deadline - data.serverTime
               : null,
@@ -161,6 +168,17 @@ export default function Match({
       });
     return () => controller.abort();
   }, [code, gameId, revision, retry, connected]);
+  useEffect(() => {
+    if (!state?.remaining) return;
+    const timer = setTimeout(
+      () =>
+        set((current) =>
+          current === state ? { ...state, remaining: 0 } : current,
+        ),
+      state.remaining,
+    );
+    return () => clearTimeout(timer);
+  }, [state]);
   if (error)
     return (
       <button onClick={() => refresh(retry + 1)}>
@@ -176,7 +194,10 @@ export default function Match({
       ? "Команда " + (index + 1)
       : player(index).nickname + " · " + (index + 1);
   const move = (action: Move) => send("move", { gameId, step: g.step, action });
-  const busy = !connected || state.revision < revision;
+  const animating = state.remaining > 0;
+  const collecting = animating && g.motion?.kind === "collect";
+  const plays = collecting && g.last ? g.last.plays : g.trick;
+  const busy = animating || !connected || state.revision < revision;
   const mine = g.turn === g.seat;
   const done = g.phase === "round" || g.phase === "over";
   const strong = (c: Card) => comparable(r, c, g.trump);
@@ -189,7 +210,19 @@ export default function Match({
   const last = g.last;
   const round = g.history.length + (done ? 0 : 1);
   return (
-    <section className="match" data-step={g.step}>
+    <section
+      className="match"
+      data-step={g.step}
+      data-motion={animating ? g.motion?.kind : undefined}
+    >
+      {animating && (
+        <CardMotion
+          key={g.step}
+          game={g}
+          remaining={state.remaining}
+          clockwise={r.clockwise}
+        />
+      )}
       <div className="roundline">
         <b>
           Раздача {round} {g.double && !done ? "×2" : ""}
@@ -213,7 +246,7 @@ export default function Match({
           </div>
         ))}
       </div>
-      {done ? (
+      {done && !animating ? (
         <div className="results">
           <h2>
             {g.phase === "over"
@@ -260,8 +293,13 @@ export default function Match({
                 return (
                   <div
                     key={p.id}
+                    data-place={seat}
                     data-team={p.team}
-                    className={seat === g.turn ? "active" : ""}
+                    className={
+                      seat === g.turn && (!animating || collecting)
+                        ? "active"
+                        : ""
+                    }
                   >
                     <b>{p.nickname}</b>
                     <small>
@@ -276,15 +314,25 @@ export default function Match({
               })}
             </div>
             <h2 role="status">
-              {g.phase === "choose"
-                ? mine
-                  ? "Выберите козырь"
-                  : "Выбирает " + player(g.turn).nickname
-                : mine
-                  ? "Ваш ход"
-                  : "Ходит " + player(g.turn).nickname}
+              {collecting && last
+                ? "Взятка · " +
+                  (last.winner === g.seat
+                    ? "Вы"
+                    : player(last.winner).nickname) +
+                  " +" +
+                  last.points
+                : animating
+                  ? "Раздача карт"
+                  : g.phase === "choose"
+                    ? mine
+                      ? "Выберите козырь"
+                      : "Выбирает " + player(g.turn).nickname
+                    : mine
+                      ? "Ваш ход"
+                      : "Ходит " + player(g.turn).nickname}
             </h2>
-            {state.until &&
+            {!animating &&
+              state.until &&
               room.settings.turnTimeLimit &&
               !player(g.turn).isBot && (
                 <Clock
@@ -293,7 +341,7 @@ export default function Match({
                   limit={room.settings.turnTimeLimit}
                 />
               )}
-            {g.phase === "choose" && mine ? (
+            {!animating && g.phase === "choose" && mine ? (
               <div className="actions">
                 {suits.map((trump) => (
                   <button
@@ -308,15 +356,22 @@ export default function Match({
               </div>
             ) : (
               <div className="trick">
-                {g.trick.length ? (
-                  g.trick.map((p) => (
-                    <div key={p.seat}>
+                {plays.length ? (
+                  plays.map((p) => (
+                    <div
+                      key={p.seat}
+                      className={
+                        collecting && last?.winner === p.seat ? "won" : ""
+                      }
+                    >
                       <Face c={p.card} />
                       <small>
                         {p.seat === g.seat ? "Вы" : player(p.seat).nickname}
                       </small>
                     </div>
                   ))
+                ) : animating ? (
+                  <i className="deal-pack">♣</i>
                 ) : (
                   <small>{last ? "Начало новой взятки" : "Первый заход"}</small>
                 )}
@@ -324,12 +379,12 @@ export default function Match({
             )}
           </div>
           <div className="row">
-            <b>
+            <b data-place={g.seat}>
               {player(g.seat).nickname}{" "}
               {player(g.seat).team && "· К" + player(g.seat).team}
             </b>
             <small>
-              {mine && g.phase === "play"
+              {!animating && mine && g.phase === "play"
                 ? "Перетащите карту на стол"
                 : "Ваша рука"}
             </small>
@@ -347,7 +402,7 @@ export default function Match({
       {g.autoSeat !== null && (
         <small>Время вышло · автоход за {player(g.autoSeat).nickname}</small>
       )}
-      {last && (
+      {last && !collecting && (
         <div className="last">
           <b>
             Взятка · {player(last.winner).nickname} +{last.points}
@@ -361,7 +416,7 @@ export default function Match({
           </div>
         </div>
       )}
-      {g.history.length > 0 && (
+      {g.history.length > 0 && !collecting && (
         <details className="summary">
           <summary>История раздач</summary>
           {g.history.map((h, i) => (

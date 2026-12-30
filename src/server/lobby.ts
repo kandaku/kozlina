@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { dealMs, holdMs, collectMs, drawMs } from "../game/timing";
 import { customAlphabet } from "nanoid";
 import { z } from "zod";
 import { db, Fault } from "./db";
@@ -226,7 +227,7 @@ function deadline(s: GameState, r: Room) {
   if (s.phase !== "play" && s.phase !== "choose") return null;
   const bot = r.players.some((p) => p.seat === s.turn && p.isBot);
   const delay = bot ? 1200 : (r.settings.turnTimeLimit ?? 0) * 1000;
-  return delay ? new Date(Date.now() + delay) : null;
+  return delay ? new Date((s.motion?.until ?? Date.now()) + delay) : null;
 }
 async function advance(
   tx: Tx,
@@ -242,6 +243,8 @@ async function advance(
     select: { state: true },
   });
   const state = record.state as unknown as GameState;
+  if (state.motion && Date.now() < state.motion.until)
+    conflict("Дождитесь окончания раздачи или сбора взятки");
   if (!automatic && state.step !== step)
     conflict("Стол уже изменился. Проверьте ход.");
   const settings = rules.parse(r.settings.rules);
@@ -255,6 +258,7 @@ async function advance(
         state.played ?? [],
       )
     : move.parse(input);
+  const stock = state.stock.length;
   try {
     apply(state, settings, actor, command);
   } catch (e) {
@@ -262,6 +266,17 @@ async function advance(
     throw e;
   }
   state.autoSeat = timedOut ? state.ids.indexOf(actor) : null;
+  const draw = state.stock.length < stock;
+  state.motion =
+    command.type === "next"
+      ? { kind: "deal", until: Date.now() + dealMs, draw: false }
+      : command.type === "play" && !state.trick.length
+        ? {
+            kind: "collect",
+            until: Date.now() + holdMs + collectMs + (draw ? drawMs : 0),
+            draw,
+          }
+        : null;
   await tx.game.update({
     where: { id: gameId },
     data: { state, deadline: deadline(state, r) },
@@ -483,6 +498,12 @@ export async function change(
               rulesetId === "kozel"
                 ? initial(players, rules.parse(settings.rules))
                 : preview.engine.initial(players, {});
+            if ("turn" in state)
+              state.motion = {
+                kind: "deal",
+                until: Date.now() + dealMs,
+                draw: false,
+              };
             await tx.game.create({
               data: {
                 lobbyId,

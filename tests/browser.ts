@@ -93,7 +93,7 @@ async function smoke() {
       await click(a, "Начать игру");
       await b.waitForURL("**/game/*");
       const step = async (i: number) => {
-        const selector = '.match[data-step="' + i + '"]';
+        const selector = '.match[data-step="' + i + '"]:not([data-motion])';
         await Promise.all([
           a.locator(selector).waitFor(),
           b.locator(selector).waitFor(),
@@ -130,6 +130,8 @@ async function smoke() {
           });
         }
       };
+      await b.locator('[data-motion="deal"] .card-motion i').first().waitFor();
+      assert.equal(await b.locator(".playingcard:enabled").count(), 0);
       await step(0);
       await b.locator('.match[data-step="1"]').waitFor();
       if (!process.argv.includes("--dev")) {
@@ -154,7 +156,15 @@ async function smoke() {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
-      for (let i = 1; i < 36; i++) await step(i);
+      await step(1);
+      for (const p of [a, b]) {
+        await p.locator('[data-motion="collect"] .won').waitFor();
+        assert.equal(await p.locator(".trick .face").count(), 2);
+        assert.equal(await p.locator(".playingcard:enabled").count(), 0);
+      }
+      await delay(1500);
+      assert.equal(await b.locator(".trick .face").count(), 2);
+      for (let i = 2; i < 36; i++) await step(i);
       await b.getByText("Победа ·", { exact: false }).waitFor();
       await click(a, "Вернуть всех в лобби");
       await b.waitForURL("**/lobby/*");
