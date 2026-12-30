@@ -249,12 +249,21 @@ async function smoke() {
           cards.length,
         );
         const reply = defender.locator(".playingcard");
+        const submit = defender.locator(".bundle-controls .primary");
+        assert.equal(await submit.count(), 0);
+        await reply
+          .first()
+          .dragTo(defender.locator(".arena"), {
+            targetPosition: { x: 12, y: 12 },
+          });
+        assert.equal(await defender.locator(".placed").count(), 0);
+        assert.equal(await reply.count(), 4);
         await reply.first().click();
         await reply.first().click();
         assert.equal(await reply.first().getAttribute("aria-pressed"), "false");
         for (let j = 0; j < cards.length; j++) await reply.nth(j + 1).click();
-        const submit = defender.locator(".bundle-controls .primary");
         const discarded = (await submit.innerText()).includes("Сбросить");
+        assert(discarded);
         await submit.click();
         await defender.locator('[data-motion="collect"]').waitFor();
         await leader.locator('[data-motion="collect"]').waitFor();

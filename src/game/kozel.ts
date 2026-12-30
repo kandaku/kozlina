@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { covers, fourTrumps, sameSuit } from "./shaha";
+import { beatsInOrder, fourTrumps, sameSuit } from "./shaha";
 import type { Motion } from "./timing";
 import { z } from "zod";
 import type { Participant } from "./core";
@@ -20,6 +20,7 @@ export const move = z.discriminatedUnion("type", [
     type: z.literal("bundle"),
     cards: z.array(card).min(1).max(4),
     intercept: z.boolean().optional(),
+    response: z.enum(["defend", "discard"]).optional(),
   }),
   z.strictObject({ type: z.literal("play"), card }),
   z.strictObject({ type: z.literal("choose"), trump: z.enum(suits) }),
@@ -246,6 +247,7 @@ function bundle(
   seat: number,
   cards: Card[],
   intercept: boolean,
+  response?: "defend" | "discard",
 ) {
   const hand = s.hands[seat];
   if (
@@ -257,6 +259,8 @@ function bundle(
     !cards.every((c) => hand.includes(c))
   )
     throw new InvalidMove("Проверьте выбранные карты");
+  if (response && (intercept || !s.trick.length))
+    throw new InvalidMove("Нет карт для ответа");
   if (intercept) {
     if (cards.length !== 4 || !canIntercept(s, r, seat))
       throw new InvalidMove("Сейчас нельзя перехватить ход");
@@ -273,7 +277,13 @@ function bundle(
         ? "Ответьте тем же количеством карт"
         : "В заходе можно сочетать только одну масть и шаху",
     );
-  const takes = covers(lead, cards, hand, s.trump, r.shaha);
+  if (lead.length && !response)
+    throw new InvalidMove("Побейте карты по одной или выберите сброс");
+  const takes = response === "defend";
+  if (takes && !beatsInOrder(lead, cards, hand, s.trump, r.shaha))
+    throw new InvalidMove(
+      "Проверьте, какой картой вы бьёте каждую карту захода",
+    );
   s.hands[seat] = hand.filter((c) => !cards.includes(c));
   s.trick.push(...cards.map((card) => ({ card, seat })));
   (s.played ??= []).push(...cards);
@@ -295,7 +305,14 @@ export function apply(s: State, r: Rules, id: string, action: Move) {
     return deal(s, r);
   }
   if (action.type === "bundle")
-    return bundle(s, r, seat, action.cards, !!action.intercept);
+    return bundle(
+      s,
+      r,
+      seat,
+      action.cards,
+      !!action.intercept,
+      action.response,
+    );
   if (r.shaha && action.type === "play")
     return bundle(s, r, seat, [action.card], false);
   if (seat !== s.turn) throw new InvalidMove("Сейчас ход другого игрока");

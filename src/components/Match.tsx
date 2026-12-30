@@ -4,14 +4,25 @@ import { Card, comparable, rank, rules, suit, suits } from "../game/rules";
 import type { Room } from "../shared";
 import { Summary } from "./Variants";
 import CardMotion from "./CardMotion";
-import { covers, sameSuit } from "../game/shaha";
+import { canPlace, sameSuit, wild, type Defense } from "../game/shaha";
 import type { Rules } from "../game/rules";
 
 function Face({ c }: { c: Card }) {
+  const index =
+    ({ Т: "A", "10": "T", К: "K", Д: "Q", В: "J" } as Record<string, string>)[
+      rank(c)
+    ] ?? rank(c);
+  const symbol = { "♣": "C", "♦": "D", "♥": "H", "♠": "S" }[suit(c)];
   return (
-    <span className="face" data-red={"♥♦".includes(suit(c))}>
+    <span
+      className="face illustrated"
+      role="img"
+      aria-label={c}
+      data-red={"♥♦".includes(suit(c))}
+      style={{ backgroundImage: "url(/cards/" + index + symbol + ".svg)" }}
+    >
       <b>{rank(c)}</b>
-      <span>{suit(c)}</span>
+      <b>{rank(c)}</b>
     </span>
   );
 }
@@ -44,6 +55,8 @@ function Hand({
   trump,
   selected,
   toggle,
+  defend,
+  dragging,
 }: {
   cards: Card[];
   allowed: Card[];
@@ -52,6 +65,8 @@ function Hand({
   trump: (c: Card) => boolean;
   selected?: Card[];
   toggle?: (card: Card) => void;
+  defend?: (c: Card, target?: Card) => void;
+  dragging?: (card?: Card) => void;
 }) {
   const [drag, set] = useState<Drag | null>(null);
   const origin = useRef({ x: 0, y: 0 });
@@ -82,6 +97,7 @@ function Hand({
             if (!e.isPrimary || e.button !== 0 || drag) return;
             origin.current = { x: e.clientX, y: e.clientY };
             e.currentTarget.setPointerCapture(e.pointerId);
+            dragging?.(c);
             set({
               pointer: e.pointerId,
               x: e.clientX,
@@ -102,9 +118,18 @@ function Hand({
           onPointerUp={(e) => {
             if (drag?.pointer !== e.pointerId) return;
             set(null);
+            dragging?.();
             if (!allowed.includes(c)) return;
-            if (hit(e.clientX, e.clientY)) play(c);
-            else if (
+            if (hit(e.clientX, e.clientY)) {
+              if (defend) {
+                const target = document
+                  .elementFromPoint(e.clientX, e.clientY)
+                  ?.closest(".face")
+                  ?.closest<HTMLElement>("[data-target]")?.dataset.target as
+                  Card | undefined;
+                defend(c, target);
+              } else play(c);
+            } else if (
               Math.hypot(
                 e.clientX - origin.current.x,
                 e.clientY - origin.current.y,
@@ -112,8 +137,14 @@ function Hand({
             )
               toggle?.(c);
           }}
-          onPointerCancel={() => set(null)}
-          onLostPointerCapture={() => set(null)}
+          onPointerCancel={() => {
+            set(null);
+            dragging?.();
+          }}
+          onLostPointerCapture={() => {
+            set(null);
+            dragging?.();
+          }}
           onClick={(e) => {
             if (e.detail === 0) (toggle ?? play)(c);
           }}
@@ -127,9 +158,11 @@ function Hand({
           className="dragghost"
           style={{ left: drag.x, top: drag.y }}
         >
-          {(selected?.includes(drag.card)
-            ? selected
-            : [...(selected ?? []), drag.card]
+          {(defend
+            ? [drag.card]
+            : selected?.includes(drag.card)
+              ? selected
+              : [...(selected ?? []), drag.card]
           ).map((c) => (
             <Face key={c} c={c} />
           ))}
@@ -145,6 +178,9 @@ function BundleHand({
   table,
   busy,
   move,
+  placed,
+  place,
+  dragging,
 }: {
   g: View;
   r: Rules;
@@ -152,40 +188,76 @@ function BundleHand({
   table: RefObject<HTMLDivElement | null>;
   busy: boolean;
   move: (m: Move) => void;
+  placed: Defense;
+  place: (pairs: Defense) => void;
+  dragging: (card?: Card) => void;
 }) {
   const [selected, set] = useState<Card[]>([]);
   const lead = g.trick.map((p) => p.card);
   const mine = g.turn === g.seat;
+  const [notice, notify] = useState("");
+  const used = Object.values(placed);
+  const defending = lead.length > 0;
   const limit = lead.length || cards.length;
-  const valid = (v: Card[]) =>
-    lead.length ? v.length === lead.length : v.length > 0 && sameSuit(v);
+  const valid = (v: Card[]) => v.length > 0 && sameSuit(v);
   const allowed =
     busy || !mine
       ? []
       : cards.filter(
           (c) =>
+            defending ||
             selected.includes(c) ||
-            (selected.length < limit &&
-              (!!lead.length || sameSuit([...selected, c]))),
+            (selected.length < limit && sameSuit([...selected, c])),
         );
-  const wins = covers(lead, selected, cards, g.trump, r.shaha!);
+  const defend = (card: Card, target?: Card) => {
+    if (busy || !mine) return;
+    if (
+      !target ||
+      !canPlace(lead, placed, target, card, cards, g.trump, r.shaha!)
+    ) {
+      notify(
+        target
+          ? "Этой картой не побить. Попробуйте другую."
+          : "Перетащите карту прямо на карту соперника",
+      );
+      return;
+    }
+    notify("");
+    set([]);
+    const next = { ...placed, [target]: card };
+    if (lead.every((c) => next[c])) {
+      move({
+        type: "bundle",
+        response: "defend",
+        cards: lead.map((c) => next[c]!),
+      });
+    } else place(next);
+  };
   const submit = (v: Card[]) => {
     if (!busy && mine && valid(v)) move({ type: "bundle", cards: v });
   };
   return (
     <>
       <Hand
-        cards={cards}
+        cards={cards.filter((c) => !used.includes(c))}
         allowed={allowed}
         table={table}
         selected={selected}
-        toggle={(c) =>
+        defend={defending ? defend : undefined}
+        dragging={defending ? dragging : undefined}
+        toggle={(c) => {
+          notify("");
+          if (used.length) {
+            notify("Сначала отмените защиту, чтобы выбрать сброс");
+            return;
+          }
+          if (selected.length === limit && !selected.includes(c)) return;
           set(
             selected.includes(c)
               ? selected.filter((x) => x !== c)
               : [...selected, c],
-          )
-        }
+          );
+        }}
         play={(c) => {
           const group = selected.includes(c) ? selected : [...selected, c];
           if (valid(group)) submit(group);
@@ -197,30 +269,58 @@ function BundleHand({
         <div className="bundle-controls">
           <small role="status">
             {lead.length
-              ? valid(selected)
-                ? wins
-                  ? "Вы заберёте взятку"
-                  : r.shaha?.blindDiscard
-                    ? "Сброс рубашкой вверх"
-                    : "Взятка достанется сопернику"
-                : "Ответьте картами · " + selected.length + " из " + limit
+              ? notice ||
+                (selected.length
+                  ? "Для сброса выбрано " + selected.length + " из " + limit
+                  : lead.includes(wild)
+                    ? "Шаху не побить. Выберите для сброса " + limit
+                    : used.includes(wild) && r.shaha?.sweep
+                      ? "Шаха берёт взятку. Доложите любые карты по одной"
+                      : "Побито " +
+                        used.length +
+                        " из " +
+                        limit +
+                        " · Перетащите карту на цель или выберите сброс")
               : "Выберите карты одной масти · " +
                 selected.length +
                 " из " +
                 limit}
           </small>
           <div className="actions">
-            <button disabled={!selected.length} onClick={() => set([])}>
-              Очистить
-            </button>
             <button
-              className="primary"
-              disabled={!valid(selected)}
-              onClick={() => submit(selected)}
+              disabled={!selected.length && !used.length}
+              onClick={() => {
+                set([]);
+                place({});
+                notify("");
+              }}
             >
-              {lead.length ? (wins ? "Перебить" : "Сбросить") : "Выложить"} ·{" "}
-              {selected.length}
+              {used.length ? "Отменить защиту" : "Очистить"}
             </button>
+            {defending ? (
+              selected.length === limit && (
+                <button
+                  className="primary"
+                  onClick={() =>
+                    move({
+                      type: "bundle",
+                      response: "discard",
+                      cards: selected,
+                    })
+                  }
+                >
+                  Сбросить · {limit}
+                </button>
+              )
+            ) : (
+              <button
+                className="primary"
+                disabled={!valid(selected)}
+                onClick={() => submit(selected)}
+              >
+                Выложить · {selected.length}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -255,6 +355,11 @@ export default function Match({
     remaining: number;
   }>();
   const table = useRef<HTMLDivElement>(null);
+  const [defense, setDefense] = useState<{
+    step: number;
+    pairs: Defense;
+    drag?: Card;
+  }>();
   const [retry, refresh] = useState(0);
   const [error, fail] = useState(false);
   const { code, revision, gameId } = room;
@@ -319,6 +424,9 @@ export default function Match({
   const busy = animating || !connected || state.revision < revision;
   const mine = g.turn === g.seat;
   const done = g.phase === "round" || g.phase === "over";
+  const active = !!r.shaha && mine && !busy && g.trick.length > 0;
+  const draft = active && defense?.step === g.step ? defense : undefined;
+  const placed = draft?.pairs ?? {};
   const strong = (c: Card) => comparable(r, c, g.trump);
   const sorted = [...g.hand].sort(
     (a, b) =>
@@ -502,6 +610,21 @@ export default function Match({
                   plays.map((p, i) => (
                     <div
                       key={p.card ?? i}
+                      data-target={active ? p.card : undefined}
+                      data-covered={!!(p.card && placed[p.card])}
+                      data-legal={
+                        draft?.drag && p.card
+                          ? canPlace(
+                              g.trick.map((p) => p.card),
+                              placed,
+                              p.card,
+                              draft.drag,
+                              g.hand,
+                              g.trump,
+                              r.shaha!,
+                            )
+                          : undefined
+                      }
                       className={
                         collecting && last?.winner === p.seat ? "won" : ""
                       }
@@ -516,6 +639,11 @@ export default function Match({
                         >
                           ♣
                         </span>
+                      )}
+                      {p.card && placed[p.card] && (
+                        <div className="placed">
+                          <Face c={placed[p.card]!} />
+                        </div>
                       )}
                       <small>
                         {p.seat === g.seat ? "Вы" : player(p.seat).nickname}
@@ -538,7 +666,9 @@ export default function Match({
             <small>
               {!animating && mine && g.phase === "play"
                 ? r.shaha
-                  ? "Нажмите для выбора или тяните на стол"
+                  ? active
+                    ? "Тяните для защиты · Нажимайте для сброса"
+                    : "Нажмите для выбора или тяните на стол"
                   : "Перетащите карту на стол"
                 : "Ваша рука"}
             </small>
@@ -546,6 +676,15 @@ export default function Match({
           {r.shaha ? (
             <BundleHand
               key={g.step}
+              placed={placed}
+              place={(pairs) => setDefense({ step: g.step, pairs })}
+              dragging={(drag) =>
+                setDefense((prev) => ({
+                  step: g.step,
+                  pairs: prev?.step === g.step ? prev.pairs : {},
+                  drag,
+                }))
+              }
               cards={sorted}
               g={g}
               r={r}

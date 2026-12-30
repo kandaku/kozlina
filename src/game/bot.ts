@@ -1,6 +1,6 @@
 import { best, legal, stronger, type Move, type View } from "./kozel";
 import { Card, Rules, Suit, comparable, deck, rank, suits } from "./rules";
-import { groups, covers, wild } from "./shaha";
+import { groups, covers, wild, orderReply } from "./shaha";
 
 // Only public plays, team assignments and the acting player's own projection are available.
 export function decide(
@@ -55,9 +55,13 @@ export function decide(
       );
     }
     const scored = choices.map((cards) => ({ cards, score: evaluate(cards) }));
+    const cards = scored.reduce((a, b) => (a.score > b.score ? a : b)).cards;
+    if (!lead.length) return { type: "bundle", cards };
+    const defense = orderReply(lead, cards, g.hand, g.trump, options);
     return {
       type: "bundle",
-      cards: scored.reduce((a, b) => (a.score > b.score ? a : b)).cards,
+      cards: defense ?? cards,
+      response: defense ? "defend" : "discard",
     };
   }
   if (g.phase === "choose") {

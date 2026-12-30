@@ -9,7 +9,7 @@ import {
   knownPlays,
 } from "../src/game/kozel";
 import { Card, deck, rules, shaha, suit } from "../src/game/rules";
-import { covers } from "../src/game/shaha";
+import { covers, canPlace, orderReply } from "../src/game/shaha";
 import { decide } from "../src/game/bot";
 import { config } from "../src/game/core";
 
@@ -55,7 +55,11 @@ test("Три бубны и шаха против четырёх карт, доб
   ];
   const top = s.stock.slice(0, 8);
   const play = (id: string, cards: Card[]) =>
-    apply(s, shaha, id, { type: "bundle", cards });
+    apply(s, shaha, id, {
+      type: "bundle",
+      cards,
+      response: id === "1" ? "discard" : undefined,
+    });
   assert.throws(() => play("0", ["7♦", "7♦"]), InvalidMove);
   play("0", [...s.hands[0]]);
   assert.throws(() => play("1", ["К♦"]), InvalidMove);
@@ -83,6 +87,51 @@ test("Сопоставление без привязки к порядку, ко
   assert(wins(["6♠", "6♥", "7♥"]));
   assert(!wins(["6♠", "6♥", "7♥"], { ...opts, sweep: false }));
   assert(wins(["6♠", "8♦", "В♦"], { ...opts, sweep: false }));
+});
+test("Защита проверяет конкретные пары, сброс всегда отдаёт взятку", () => {
+  const s = start();
+  s.trump = "♣";
+  const lead: Card[] = ["7♦", "К♦"];
+  const hand: Card[] = ["8♦", "Т♦", "Т♣", "9♥"];
+  s.hands = [[...lead, "8♣", "7♣"], hand];
+  apply(s, shaha, "0", { type: "bundle", cards: lead });
+  const allowed = (card: Card) =>
+    canPlace(lead, {}, "К♦", card, hand, s.trump, opts);
+  assert(!allowed("9♥") && !allowed("8♦") && !allowed("Т♣"));
+  assert(allowed("Т♦"));
+  assert(!canPlace(lead, { "7♦": "8♦" }, "7♦", "Т♦", hand, s.trump, opts));
+  assert.deepEqual(orderReply(lead, ["Т♦", "8♦"], hand, s.trump, opts), [
+    "8♦",
+    "Т♦",
+  ]);
+  const copy = structuredClone(s);
+  assert.throws(
+    () =>
+      apply(s, shaha, "1", {
+        type: "bundle",
+        response: "defend",
+        cards: ["Т♦", "8♦"],
+      }),
+    InvalidMove,
+  );
+  assert.throws(
+    () => apply(s, shaha, "1", { type: "bundle", cards: ["8♦", "Т♦"] }),
+    InvalidMove,
+  );
+  assert.deepEqual(s, copy);
+  apply(s, shaha, "1", {
+    type: "bundle",
+    response: "defend",
+    cards: ["8♦", "Т♦"],
+  });
+  assert.equal(s.last!.winner, 1);
+  apply(copy, shaha, "1", {
+    type: "bundle",
+    response: "discard",
+    cards: ["8♦", "Т♦"],
+  });
+  assert.equal(copy.last!.winner, 0);
+  assert.equal(view(copy, shaha, "0").last!.plays[2].card, null);
 });
 test("Перехват до и после захода, возврат карт, запрет смешанных мастей", () => {
   const s = start();
@@ -148,7 +197,11 @@ test("Закрытый сброс скрыт от получателя и бот
       ["Т♦", "К♦", "Т♣"],
     ];
     apply(s, r, "0", { type: "bundle", cards: ["6♠", "9♥"] });
-    apply(s, r, "1", { type: "bundle", cards: ["Т♦", "К♦"] });
+    apply(s, r, "1", {
+      type: "bundle",
+      cards: ["Т♦", "К♦"],
+      response: "discard",
+    });
     const leader = view(s, r, "0");
     const reply = view(s, r, "1");
     const revealed = ["6♠", "9♥", "Т♦", "К♦"];
@@ -174,7 +227,7 @@ test("Закрытый сброс скрыт от получателя и бот
     apply(s, r, "0", { type: "bundle", cards: ["8♣"] });
     if (blindDiscard)
       assert.doesNotMatch(JSON.stringify(view(s, r, "0")), /Т♦|К♦/);
-    apply(s, r, "1", { type: "bundle", cards: ["Т♣"] });
+    apply(s, r, "1", { type: "bundle", cards: ["Т♣"], response: "defend" });
     assert.deepEqual(view(s, r, "0").points, [15, 11]);
     assert.equal(view(s, r, "0").last!.plays[1].card, "Т♣");
     apply(s, r, "0", { type: "next" });
