@@ -16,7 +16,7 @@ function Face({ c }: { c: Card }) {
   return (
     <span
       className="face illustrated"
-      data-court={["В", "Д", "К"].includes(rank(c)) ? "" : undefined}
+      data-ten={rank(c) === "10" ? "" : undefined}
       role="img"
       aria-label={c}
       data-red={"♥♦".includes(suit(c))}

@@ -584,12 +584,12 @@ body:has(.dragghost) {
   position: absolute;
   top: 1%;
   left: 1%;
-  width: 24%;
-  height: 14%;
+  width: 16%;
+  height: 13%;
   display: grid;
   place-items: center;
   font:
-    bold 18cqw/1 Georgia,
+    bold 16cqw/1 Georgia,
     serif;
   letter-spacing: -0.06em;
   background: white;
@@ -599,10 +599,9 @@ body:has(.dragghost) {
   inset: auto 1% 1% auto;
   transform: rotate(180deg);
 }
-.illustrated[data-court] b {
-  width: 16%;
-  height: 13%;
-  font-size: 16cqw;
+.illustrated[data-ten] b {
+  font-size: 14cqw;
+  letter-spacing: -0.09em;
 }
 .playingcard[data-trump="true"]:after {
   right: -3px;
