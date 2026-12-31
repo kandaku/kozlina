@@ -63,6 +63,7 @@ export async function authenticate(
           id: true,
           nickname: true,
           avatarId: true,
+          diamonds: true,
           passwordHash: true,
         },
       });
@@ -79,8 +80,9 @@ export async function authenticate(
         id: existing.id,
         nickname: existing.nickname,
         avatarId: existing.avatarId,
+        diamonds: existing.diamonds,
       }
-    : { id: randomUUID(), nickname };
+    : { id: randomUUID(), nickname, diamonds: 0 };
   const sid = randomUUID();
   const issued = Math.floor(Date.now() / 1000);
   const exp = issued + lifetime;
@@ -129,7 +131,9 @@ export async function session(header?: string) {
     const s = await db.session.findUnique({
       where: { id: payload.jti, userId: payload.sub, tokenHash: digest(token) },
       include: {
-        user: { select: { id: true, nickname: true, avatarId: true } },
+        user: {
+          select: { id: true, nickname: true, avatarId: true, diamonds: true },
+        },
       },
     });
     return s && s.expiresAt.getTime() > Date.now() ? s : null;

@@ -153,7 +153,29 @@ async function smoke() {
         for (const page of [a, b]) {
           await page.locator(".opponents img").waitFor();
           await page.locator("b[data-place] img").waitFor();
+          assert.equal(
+            await page.locator("header .diamonds").textContent(),
+            "0",
+          );
         }
+        await click(b, "Реакции");
+        const menu = b.locator(".reaction-grid");
+        await menu.waitFor();
+        assert.equal(await menu.locator("button").count(), 11);
+        const box = await menu.boundingBox(),
+          anchor = await b.locator(".reaction-picker").boundingBox();
+        assert(box && anchor && box.y + box.height <= anchor.y && box.x >= 0);
+        if (process.env.CAPTURE_MOBILE)
+          await b.screenshot({ path: ".test-reactions.png" });
+        await b.locator(".hand-label small").click();
+        await menu.waitFor({ state: "hidden" });
+        await click(b, "Реакции");
+        await click(b, "Класс");
+        await menu.waitFor({ state: "hidden" });
+        await a
+          .locator('.opponents .reaction-bubble img[alt="Класс"]')
+          .waitFor();
+        await b.locator(".hand-label .reaction-bubble").waitFor();
         if (process.env.CAPTURE_MOBILE)
           await a.locator(".hand").screenshot({ path: ".test-hearts.png" });
         await a.locator('[data-card="Д♦"]').click();

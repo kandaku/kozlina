@@ -648,10 +648,32 @@ main {
 header .profile-link {
   margin-left: auto;
 }
-.profile-link > span:last-of-type {
+.profile-name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.diamonds {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  color: #90e6ff;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.diamonds svg {
+  fill: #226995;
+}
+@media (max-width: 390px) {
+  header button.profile-link {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  header .diamonds {
+    font-size: 12px;
+    gap: 2px;
+  }
 }
 .avatar {
   display: inline-grid;

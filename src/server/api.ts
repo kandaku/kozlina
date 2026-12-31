@@ -170,7 +170,7 @@ async function route(req: Request, hub: Hub, origin: string) {
     const updated = await db.user.update({
       where: { id },
       data: { nickname, nicknameKey: nicknameKey(nickname), ...picture },
-      select: { id: true, nickname: true, avatarId: true },
+      select: { id: true, nickname: true, avatarId: true, diamonds: true },
     });
     if (avatar !== undefined && s.user.avatarId)
       pictures.delete(s.user.avatarId);

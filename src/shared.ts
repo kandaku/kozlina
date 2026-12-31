@@ -27,11 +27,31 @@ export const options = config.safeExtend({
 });
 export type Options = z.infer<typeof options>;
 export type User = { id: string; nickname: string; avatarId?: string | null };
-export type Player = Participant & User & {
-  isReady: boolean;
-  online: boolean;
-  isBot: boolean;
-};
+export type Account = User & { diamonds: number };
+export const winReward = 15;
+export const reactions = {
+  "006": "Улыбка",
+  "009": "Класс",
+  "011": "Круто",
+  "013": "Удивление",
+  "014": "Волнение",
+  "017": "Без слов",
+  "019": "Недоумение",
+  "020": "Хитрая улыбка",
+  "021": "Злость",
+  "024": "Задумался",
+  "026": "Цветы",
+} as const;
+export type Reaction = keyof typeof reactions;
+export interface PlayerEvents {
+  "game:react": (gameId: string, reaction: Reaction) => void;
+}
+export type Player = Participant &
+  User & {
+    isReady: boolean;
+    online: boolean;
+    isBot: boolean;
+  };
 export type Room = GameConfig &
   Pick<Options, "name" | "visibility"> & {
     code: string;
@@ -54,6 +74,7 @@ export type Listing = {
 export type Current = Pick<Room, "code" | "status"> | null;
 export type ApiError = { error: { message: string; code: string } };
 export interface Events {
+  "game:reaction": (gameId: string, userId: string, reaction: Reaction) => void;
   "lobby:updated": (room: Room) => void;
   "lobby:removed": (code: string, reason: string) => void;
   "lobbies:updated": () => void;

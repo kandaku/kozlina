@@ -10,7 +10,9 @@ import {
   suits,
   trumps,
 } from "../game/rules";
-import type { Room } from "../shared";
+import { winReward, type Room } from "../shared";
+import { Gem } from "lucide-react";
+import { ReactionPicker, useReactions, type Connection } from "./Reactions";
 import { Summary } from "./Variants";
 import CardMotion from "./CardMotion";
 import { canPlace, sameSuit, wild, type Defense } from "../game/shaha";
@@ -367,6 +369,7 @@ function BundleHand({
   );
 }
 export default function Match({
+  connection,
   room,
   connected,
   send,
@@ -374,6 +377,7 @@ export default function Match({
   host,
 }: {
   room: Room;
+  connection: Connection;
   connected: boolean;
   send: (action: string, body: unknown) => void;
   exit: () => void;
@@ -393,6 +397,7 @@ export default function Match({
   const [retry, refresh] = useState(0);
   const [error, fail] = useState(false);
   const { code, revision, gameId } = room;
+  const reaction = useReactions(connection, gameId);
   useEffect(() => {
     const controller = new AbortController();
     fetch("/api/games/" + code, {
@@ -515,6 +520,13 @@ export default function Match({
                 ? "Ничья"
                 : "Раздача завершена"}
           </h2>
+          {g.phase === "over" &&
+            g.winners.length < g.score.length &&
+            g.winners.includes((player(g.seat).team ?? g.seat + 1) - 1) && (
+              <span className="diamonds">
+                <Gem size={20} />+{winReward} алмазов за победу
+              </span>
+            )}
           {r.shaha && g.phase === "over" && (
             <b>
               Козёл — {player(g.score.findIndex((v) => v >= r.target)).nickname}
@@ -568,6 +580,7 @@ export default function Match({
                           : ""
                       }
                     >
+                      {reaction(p.id)}
                       <b>
                         <Avatar user={p} />
                         {p.nickname}
@@ -707,7 +720,8 @@ export default function Match({
               </div>
             )}
           </div>
-          <div className="row">
+          <div className="row hand-label">
+            {reaction(player(g.seat).id)}
             <b data-place={g.seat}>
               <Avatar user={player(g.seat)} />
               {player(g.seat).nickname}{" "}
@@ -724,6 +738,12 @@ export default function Match({
                   : "Перетащите карту на стол"
                 : "Ваша рука"}
             </small>
+            <ReactionPicker
+              connected={connected}
+              send={(id) =>
+                connection.current?.volatile.emit("game:react", gameId!, id)
+              }
+            />
           </div>
           {r.shaha ? (
             <BundleHand

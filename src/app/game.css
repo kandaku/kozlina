@@ -133,11 +133,15 @@ summary {
   border-radius: 12px;
   box-shadow: 0 3px 8px #001c164d;
   color: #172924;
-  font: bold 11px/1.2 Arial, sans-serif;
+  font:
+    bold 11px/1.2 Arial,
+    sans-serif;
   user-select: none;
 }
 .trump-marker strong {
-  font: 36px/1 Georgia, serif;
+  font:
+    36px/1 Georgia,
+    serif;
 }
 .trump-marker[data-red="true"] strong {
   color: #b51e32;
@@ -167,6 +171,95 @@ summary {
 .opponents .active {
   border-color: var(--gold);
   box-shadow: 0 0 14px #efd09838;
+}
+.opponents > div,
+.hand-label,
+.reaction-picker {
+  position: relative;
+}
+.hand-label small {
+  margin-left: auto;
+  text-align: right;
+}
+.reaction-picker {
+  flex: none;
+}
+.reaction-picker > button {
+  padding: 8px;
+  color: var(--gold);
+  border-radius: 50%;
+}
+.reaction-picker > button[aria-expanded="true"] {
+  background: #315c4d;
+  border-color: var(--gold);
+}
+.reaction-grid {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  right: 0;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: min(255px, 85vw);
+  max-height: 58dvh;
+  overflow: auto;
+  padding: 8px;
+  background: #122c27;
+  border: 1px solid #e8c88980;
+  border-radius: 18px;
+  box-shadow: 0 10px 26px #001c16aa;
+}
+.reaction-grid button {
+  padding: 4px;
+  background: transparent;
+  border: none;
+  aspect-ratio: 1;
+}
+.reaction-grid img,
+.reaction-bubble img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.reaction-bubble {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  bottom: 75%;
+  left: 50%;
+  translate: -50% 0;
+  width: clamp(46px, 8vw, 68px);
+  filter: drop-shadow(0 4px 5px #07171180);
+  animation: reaction-pop 3s ease both;
+}
+.hand-label .reaction-bubble {
+  left: 0;
+  translate: none;
+  bottom: 100%;
+}
+@keyframes reaction-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  10% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+  16%,
+  85% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reaction-bubble {
+    animation: none;
+  }
 }
 .arena h2 {
   color: #fff3cb;

@@ -20,7 +20,14 @@ import {
 } from "../game/kozel";
 import { isDeepStrictEqual } from "node:util";
 import { modes, team } from "../game/modes";
-import { options, password, Room, Listing, Current } from "../shared";
+import {
+  options,
+  password,
+  Room,
+  Listing,
+  Current,
+  winReward,
+} from "../shared";
 
 const generate = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
 const include = {
@@ -195,6 +202,7 @@ export type Command =
   (typeof commands)[number] | "presence" | "rename" | "tick" | "expire";
 export const idleLimit = 60 * 60 * 1000;
 export type Change = {
+  rewarded?: string[];
   room: Room | null;
   removed: string[];
   reason: string;
@@ -255,6 +263,7 @@ async function advance(
     select: { state: true },
   });
   const state = record.state as unknown as GameState;
+  if (state.phase === "over") conflict("Партия уже завершена");
   if (state.motion && Date.now() < state.motion.until)
     conflict("Дождитесь окончания раздачи или сбора взятки");
   if (!automatic && state.step !== step)
@@ -316,6 +325,21 @@ async function advance(
     where: { id: gameId },
     data: { state, deadline: nextDeadline },
   });
+  // Only the move that finishes the match pays out, under the lobby row lock.
+  return awardWinners(tx, state);
+}
+async function awardWinners(tx: Tx, state: GameState) {
+  if (state.phase !== "over" || state.winners.length === state.score.length)
+    return [];
+  const ids = state.ids.filter((_, seat) =>
+    state.winners.includes(state.sides[seat]),
+  );
+  const winners = await tx.user.updateManyAndReturn({
+    where: { id: { in: ids }, isBot: false },
+    data: { diamonds: { increment: winReward } },
+    select: { id: true },
+  });
+  return winners.map((p) => p.id);
 }
 export async function change(
   code: string,
@@ -337,6 +361,7 @@ export async function change(
         revision: { increment: 1 },
       };
       let reset = false,
+        rewarded: string[] = [],
         removed: string[] = [],
         reason = "Вы вышли из лобби";
       const waiting = l.status === "WAITING";
@@ -358,7 +383,7 @@ export async function change(
           r.rulesetId !== "kozel"
         )
           return;
-        await advance(tx, r, id, null);
+        rewarded = await advance(tx, r, id, null);
       } else if (action === "presence") {
         let dirty = false;
         for (const p of l.players) {
@@ -586,7 +611,7 @@ export async function change(
               conflict("Партия недоступна");
             if (r.deadline && Date.now() >= r.deadline)
               conflict("Время хода истекло");
-            await advance(tx, r, id, command, step);
+            rewarded = await advance(tx, r, id, command, step);
             break;
           }
           case "return":
@@ -630,7 +655,7 @@ export async function change(
         (l.visibility === "PUBLIC" || updated.visibility === "PUBLIC") &&
         (!!removed.length ||
           !["ready", "seat", "presence", "move", "tick"].includes(action));
-      return { room, removed, reason, publicChanged };
+      return { room, removed, reason, publicChanged, rewarded };
     },
     { timeout: 15000, maxWait: 10000 },
   );

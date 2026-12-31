@@ -1,13 +1,18 @@
 import { Server } from "socket.io";
 import type { Server as Http } from "node:http";
-import type { Events, Room } from "../shared";
+import {
+  reactions,
+  type PlayerEvents,
+  type Events,
+  type Room,
+} from "../shared";
 import { session } from "./auth";
 import { db, Fault } from "./db";
 import { change, Change, current, read, idleLimit } from "./lobby";
 
 export function realtime(http: Http, origin: string) {
   const io = new Server<
-    Record<string, never>,
+    PlayerEvents,
     Events,
     Record<string, never>,
     { uid: string; sid: string; expires: number }
@@ -42,6 +47,11 @@ export function realtime(http: Http, origin: string) {
     );
   }
   const versions = new Map<string, number>();
+  const games = new Map<string, string>();
+  function rememberGame(r: Room) {
+    if (r.gameId && r.rulesetId === "kozel") games.set(r.code, r.gameId);
+    else games.delete(r.code);
+  }
   let stopped = false;
   function schedule(code: string, ms: number) {
     clearTimeout(timers.get(code));
@@ -55,6 +65,8 @@ export function realtime(http: Http, origin: string) {
     );
   }
   function publish(code: string, c: Change) {
+    for (const id of c.rewarded ?? [])
+      io.to("user:" + id).emit("account:updated");
     const channel = "lobby:" + code;
     if (c.publicChanged) io.emit("lobbies:updated");
     for (const uid of c.removed) {
@@ -68,10 +80,12 @@ export function realtime(http: Http, origin: string) {
       clearTimeout(timers.get(code));
       timers.delete(code);
       versions.delete(code);
+      games.delete(code);
       return;
     }
     if ((versions.get(code) ?? 0) > r.revision) return;
     versions.set(code, r.revision);
+    rememberGame(r);
     arm(code, r.deadline);
     const allowed = new Set(r.players.map((p) => p.id));
     for (const sid of io.sockets.adapter.rooms.get(channel) ?? []) {
@@ -123,6 +137,7 @@ export function realtime(http: Http, origin: string) {
       else if (socketId && io.sockets.sockets.has(socketId)) {
         const r = await read(l.code, uid);
         if ((versions.get(l.code) ?? 0) <= r.revision) {
+          rememberGame(r);
           io.in(socketId).socketsJoin("lobby:" + l.code);
           io.to(socketId).emit("lobby:updated", r);
         }
@@ -153,6 +168,26 @@ export function realtime(http: Http, origin: string) {
   io.on("connection", (socket) => {
     const { uid, sid } = socket.data;
     socket.join(["user:" + uid, "session:" + sid]);
+    let nextReaction = 0;
+    socket.on("game:react", (gameId, reaction) => {
+      if (
+        Date.now() < nextReaction ||
+        typeof gameId !== "string" ||
+        typeof reaction !== "string" ||
+        !Object.hasOwn(reactions, reaction)
+      )
+        return;
+      for (const channel of socket.rooms) {
+        if (
+          !channel.startsWith("lobby:") ||
+          games.get(channel.slice(6)) !== gameId
+        )
+          continue;
+        nextReaction = Date.now() + 1000;
+        io.to(channel).emit("game:reaction", gameId, uid, reaction);
+        break;
+      }
+    });
     void sync(uid, socket.id);
     let timer: NodeJS.Timeout;
     function expire() {

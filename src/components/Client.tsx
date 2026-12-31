@@ -9,12 +9,13 @@ import {
   Settings2,
   X,
   LogOut,
-  Pencil,
+  Gem,
   ArrowLeft,
 } from "lucide-react";
 import {
   Room,
-  User,
+  Account as User,
+  PlayerEvents,
   Events,
   Listing,
   ApiError,
@@ -88,6 +89,7 @@ export default function Client() {
   const [question, ask] = useState({ label: "", action: "", userId: "" });
   const [pending, invite] = useState("");
   const uid = user?.id;
+  const connection = useRef<Socket<Events, PlayerEvents> | null>(null);
   const seq = useRef(0);
   const listing = useCallback(async () => {
     const n = ++seq.current;
@@ -153,10 +155,11 @@ export default function Client() {
     if (!uid) return;
     let active = true,
       revision = 0;
-    const socket: Socket<Events> = io({
+    const socket: Socket<Events, PlayerEvents> = io({
       transports: ["websocket"],
       autoConnect: false,
     });
+    connection.current = socket;
     const refresh = async () => {
       const token = ++revision;
       try {
@@ -178,6 +181,8 @@ export default function Client() {
     let retry: ReturnType<typeof setTimeout>;
     socket.on("connect", () => {
       online(true);
+      if (socket.recovered || revision > 0)
+        request<User>("auth/me").then(setUser).catch(fail);
       void refresh();
     });
     socket.on("disconnect", () => online(false));
@@ -211,6 +216,7 @@ export default function Client() {
       active = false;
       clearTimeout(retry);
       socket.removeAllListeners();
+      connection.current = null;
       socket.disconnect();
     };
   }, [uid, accept, listing, fail, reset]);
@@ -438,8 +444,11 @@ export default function Client() {
                 <Avatar user={user} />
                 <i className={connected ? "dot" : "dot off"} />
               </span>
-              <span>{user.nickname}</span>
-              <Pencil size={14} />
+              <span className="profile-name">{user.nickname}</span>
+              <span className="diamonds" title="Алмазы">
+                <Gem size={16} aria-label="Алмазы" />
+                {user.diamonds}
+              </span>
             </button>
           )}
           <Guide room={r} />
@@ -557,6 +566,7 @@ export default function Client() {
                 {playing && r.rulesetId === "kozel" ? (
                   <Match
                     key={r.gameId}
+                    connection={connection}
                     room={r}
                     connected={connected}
                     send={send}
@@ -708,6 +718,10 @@ export default function Client() {
             {modal === "profile" && (
               <>
                 <h2>Профиль</h2>
+                <span className="diamonds">
+                  <Gem size={18} />
+                  Алмазы · {user?.diamonds}
+                </span>
                 {profile}
                 <button
                   disabled={!!room}

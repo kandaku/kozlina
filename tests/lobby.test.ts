@@ -7,7 +7,7 @@ import { io } from "socket.io-client";
 import { database } from "./database";
 import { formats, modes, GameMode } from "../src/game/modes";
 import type { Room, User, Listing } from "../src/shared";
-import { presets, shaha, deck } from "../src/game/rules";
+import { presets, shaha } from "../src/game/rules";
 import type { View, GameState } from "../src/game/kozel";
 
 const options = (gameMode: GameMode = "DUEL") => ({
@@ -162,6 +162,7 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
       id: g.id,
       nickname: "Иван Иванов",
       avatarId: null,
+      diamonds: 0,
     });
     const png =
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -511,10 +512,12 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
         state.trump = "♣";
         state.shown = "7♣";
         state.hands = [
-          ["7♦", "К♦", "7♥", "8♥"],
-          ["8♦", "Т♦", "6♥", "9♥"],
+          ["7♦", "К♦"],
+          ["8♦", "Т♦"],
         ];
-        state.stock = deck(36).filter((c) => !state.hands.flat().includes(c));
+        state.stock = [];
+        state.score = [10, 0];
+        state.points = [40, 65];
         await db.game.update({
           where: { id: gameId },
           data: { state, deadline: new Date(Date.now() + 60000) },
@@ -540,7 +543,7 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
         const partial = await read();
         assert.deepEqual(partial.play.defense, { "7♦": "8♦" });
         assert.equal(partial.play.motion, null);
-        assert.equal(partial.play.counts[1], 3);
+        assert.equal(partial.play.counts[1], 1);
         if (bot) {
           assert(partial.deadline! >= lead.deadline! + 800);
           await until(async () => (await read()).play.step >= 5);
@@ -551,12 +554,32 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
           assert.equal(undo.deadline, lead.deadline);
           assert.deepEqual(undo.play.defense, {});
           await play(b, 5, first);
-          await play(b, 6, { type: "cover", target: "К♦", card: "Т♦" });
+          const finalMove = () =>
+            b.request(path + "/move", "POST", {
+              gameId,
+              step: 6,
+              action: { type: "cover", target: "К♦", card: "Т♦" },
+            });
+          const attempts = await Promise.all([finalMove(), finalMove()]);
+          assert.deepEqual(attempts.map((r) => r.status).sort(), [200, 409]);
         }
         const result = await read();
         assert.equal(result.play.last?.winner, 1);
         assert.equal(result.play.motion?.kind, "collect");
+        assert.equal(result.play.phase, "over");
+        const balance = async (player: typeof d) =>
+          (await expect<{ diamonds: number }>(player.request("auth/me")))
+            .diamonds;
+        assert.equal(await balance(d), 0);
+        assert.equal(await balance(b), bot ? 0 : 15);
+        if (bot)
+          assert.equal(
+            (await db.user.findUniqueOrThrow({ where: { id: state.ids[1] } }))
+              .diamonds,
+            0,
+          );
         await expect(d.request(path + "/return", "POST", { gameId }));
+        assert.equal(await balance(b), bot ? 0 : 15);
         await expect(d.cmd(code, "close"));
       },
     );
