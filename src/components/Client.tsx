@@ -476,11 +476,7 @@ export default function Client() {
               </button>
             </div>
             {profile}
-            <small>
-              {register
-                ? "Никнейм уникален без учёта регистра"
-                : "Вход сохраняется на 30 дней"}
-            </small>
+            {register && <small>Никнейм уникален без учёта регистра</small>}
           </section>
         ) : (
           <>
