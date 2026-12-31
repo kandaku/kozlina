@@ -29,6 +29,7 @@ import Table from "./Table";
 import Guide from "./Guide";
 import { Bot } from "lucide-react";
 import Match from "./Match";
+import Avatar from "./Avatar";
 import { Summary } from "./Variants";
 import { rules } from "../game/rules";
 
@@ -74,6 +75,9 @@ export default function Client() {
   const code = raw?.toUpperCase();
   const [user, setUser] = useState<User | null>();
   const [register, setRegister] = useState(false);
+  const [avatar, setAvatar] = useState<string | null>();
+  const [link, setLink] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const [room, setRoom] = useState<Room | null>(null);
   const [rows, setRows] = useState<Listing[]>([]);
   const [busy, lock] = useState(false);
@@ -267,6 +271,8 @@ export default function Client() {
       await navigator.clipboard.writeText(value);
       tell("Скопировано");
     });
+  const preview = (value: string) =>
+    request<string>("auth/avatar", "POST", value);
   const profile = (
     <form
       onSubmit={(e) => {
@@ -282,13 +288,98 @@ export default function Client() {
           const u = await request<User>(
             user ? "auth/me" : register ? "auth/register" : "auth/login",
             user ? "PATCH" : "POST",
-            user ? { nickname } : { nickname, password },
+            user
+              ? {
+                  nickname,
+                  avatar: link.trim() ? await preview(link.trim()) : avatar,
+                }
+              : { nickname, password },
           );
           setUser(u);
           open(null);
         });
       }}
     >
+      {user && (
+        <div className="avatar-editor">
+          <div className="avatar-actions">
+            <Avatar user={user} preview={avatar} />
+            <div>
+              <input
+                ref={fileInput}
+                hidden
+                aria-label="Файл аватара"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  if (file.size > 5 * 1024 * 1024)
+                    return tell("Выберите картинку до 5 МБ.");
+                  void run(async () => {
+                    const data = await new Promise<string>(
+                      (resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(String(reader.result));
+                        reader.onerror = reject;
+                        reader.readAsDataURL(file);
+                      },
+                    );
+                    setAvatar(await preview(data));
+                    setLink("");
+                  });
+                }}
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => fileInput.current?.click()}
+              >
+                Загрузить фото
+              </button>
+              {(avatar === undefined ? user.avatarId : avatar) && (
+                <button
+                  className="plain"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setAvatar(null);
+                    setLink("");
+                  }}
+                >
+                  Удалить аватар
+                </button>
+              )}
+            </div>
+          </div>
+          <small>JPG, PNG, GIF или WebP до 5 МБ</small>
+          <label htmlFor="avatar-link">Или ссылка на картинку</label>
+          <div className="row">
+            <input
+              id="avatar-link"
+              type="url"
+              placeholder="https://…"
+              value={link}
+              disabled={busy}
+              onChange={(e) => setLink(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={busy || !link.trim()}
+              onClick={() =>
+                void run(async () => {
+                  setAvatar(await preview(link.trim()));
+                  setLink("");
+                })
+              }
+            >
+              Показать
+            </button>
+          </div>
+          {busy && <small role="status">Обработка…</small>}
+        </div>
+      )}
       <label>
         Ваш никнейм
         <input
@@ -317,7 +408,7 @@ export default function Client() {
           />
         </label>
       )}
-      <button className="primary">
+      <button className="primary" disabled={busy}>
         {user ? "Сохранить" : register ? "Создать аккаунт" : "Войти"}
       </button>
     </form>
@@ -335,8 +426,18 @@ export default function Client() {
             Козёл
           </button>
           {user && (
-            <button className="profile-link" onClick={() => open("profile")}>
-              <i className={connected ? "dot" : "dot off"} />
+            <button
+              className="profile-link"
+              onClick={() => {
+                setAvatar(undefined);
+                setLink("");
+                open("profile");
+              }}
+            >
+              <span className="profile-picture">
+                <Avatar user={user} />
+                <i className={connected ? "dot" : "dot off"} />
+              </span>
               <span>{user.nickname}</span>
               <Pencil size={14} />
             </button>

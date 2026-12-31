@@ -1,4 +1,6 @@
 import { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import { thumbnail } from "./avatar";
 import { z } from "zod";
 import { profile, roomCode, ApiError } from "../shared";
 import { rules, variantName } from "../game/rules";
@@ -33,7 +35,8 @@ const json = (value: unknown, status = 200, header?: string) =>
       ...(header ? { "Set-Cookie": header } : {}),
     },
   });
-async function body(req: Request) {
+const pictures = new Map<string, Uint8Array<ArrayBuffer>>();
+async function body(req: Request, max = 8192) {
   if (!req.body) return {};
   const reader = req.body.getReader();
   let size = 0;
@@ -42,7 +45,7 @@ async function body(req: Request) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > 8192) {
+    if (size > max) {
       await reader.cancel();
       throw new Fault(413, "Запрос слишком большой");
     }
@@ -78,6 +81,33 @@ async function route(req: Request, hub: Hub, origin: string) {
   }
   if (!s) unauthorized();
   const id = s.userId;
+  if (method === "GET" && path.startsWith("avatars/")) {
+    const avatarId = z.uuid().parse(path.slice(8));
+    let bytes = pictures.get(avatarId);
+    if (!bytes) {
+      const row = await db.user.findUnique({
+        where: { avatarId },
+        select: { avatar: true },
+      });
+      if (!row?.avatar) throw new Fault(404, "Аватар не найден");
+      bytes = new Uint8Array(row.avatar);
+      if (pictures.size >= 128) pictures.delete(pictures.keys().next().value!);
+      pictures.set(avatarId, bytes);
+    }
+    return new Response(bytes, {
+      headers: {
+        "Content-Type": "image/webp",
+        "Cache-Control": "private, max-age=86400, immutable",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+  if (key === "POST auth/avatar") {
+    limit("avatar:" + id, 12);
+    const input = z.string().parse(await body(req, 7 * 1024 * 1024));
+    const image = await thumbnail(input);
+    return json("data:image/webp;base64," + image.toString("base64"));
+  }
   if (path === "presets") {
     if (method === "POST" || method === "DELETE") {
       const membership = await db.lobbyPlayer.findUnique({
@@ -119,18 +149,38 @@ async function route(req: Request, hub: Hub, origin: string) {
     return json(null, 200, cookie());
   }
   if (key === "PATCH auth/me") {
-    const data = profile.parse(await body(req));
-    await db.user.update({
+    const { avatar, nickname } = profile
+      .extend({
+        avatar: z
+          .string()
+          .startsWith("data:image/webp;base64,")
+          .nullable()
+          .optional(),
+      })
+      .parse(await body(req, 40000));
+    const picture =
+      avatar === undefined
+        ? {}
+        : avatar === null
+          ? { avatar: null, avatarId: null }
+          : {
+              avatar: new Uint8Array(await thumbnail(avatar)),
+              avatarId: randomUUID(),
+            };
+    const updated = await db.user.update({
       where: { id },
-      data: { ...data, nicknameKey: nicknameKey(data.nickname) },
+      data: { nickname, nicknameKey: nicknameKey(nickname), ...picture },
+      select: { id: true, nickname: true, avatarId: true },
     });
+    if (avatar !== undefined && s.user.avatarId)
+      pictures.delete(s.user.avatarId);
     hub.account(id);
     const l = await current(id);
     if (l) {
       const c = await change(l.code, id, "rename", {}, hub.online);
       if (c) hub.publish(l.code, c);
     }
-    return json({ id, ...data });
+    return json(updated);
   }
   if (key === "GET lobbies") return json(await list());
   if (key === "GET lobbies/current") return json(await current(id));

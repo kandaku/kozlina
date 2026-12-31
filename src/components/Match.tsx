@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, type RefObject } from "react";
 import type { View, Move } from "../game/kozel";
+import Avatar from "./Avatar";
 import {
   Card,
   comparable,
@@ -567,7 +568,10 @@ export default function Match({
                           : ""
                       }
                     >
-                      <b>{p.nickname}</b>
+                      <b>
+                        <Avatar user={p} />
+                        {p.nickname}
+                      </b>
                       <small>
                         {!p.online
                           ? "Нет связи"
@@ -705,6 +709,7 @@ export default function Match({
           </div>
           <div className="row">
             <b data-place={g.seat}>
+              <Avatar user={player(g.seat)} />
               {player(g.seat).nickname}{" "}
               {player(g.seat).team && "· К" + player(g.seat).team}
             </b>

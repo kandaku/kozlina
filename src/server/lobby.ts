@@ -25,7 +25,7 @@ import { options, password, Room, Listing, Current } from "../shared";
 const generate = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
 const include = {
   players: {
-    include: { user: { select: { nickname: true } } },
+    include: { user: { select: { nickname: true, avatarId: true } } },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
   },
   games: { where: { status: "PLAYING" }, select: { id: true, deadline: true } },
@@ -78,6 +78,7 @@ export function snapshot(l: Lobby): Room {
     players: l.players.map((p) => ({
       id: p.userId,
       nickname: p.user.nickname,
+      avatarId: p.user.avatarId,
       seat: p.seat,
       isReady: p.isReady,
       isBot: p.isBot,

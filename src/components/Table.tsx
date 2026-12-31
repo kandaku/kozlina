@@ -2,6 +2,7 @@ import { Crown, Plus, Check, Ellipsis } from "lucide-react";
 import { Room, Player } from "../shared";
 import { modes, team } from "../game/modes";
 import { position } from "./Settings";
+import Avatar from "./Avatar";
 export default function Table({
   room: r,
   id,
@@ -39,6 +40,7 @@ export default function Table({
             {p ? (
               <>
                 <b>
+                  <Avatar user={p} />
                   {p.id === r.hostId && <Crown size={15} />} {p.nickname}
                   {i === 0 ? " (вы)" : ""}
                   {admin && <Ellipsis size={15} />}

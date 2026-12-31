@@ -58,17 +58,49 @@ async function smoke() {
         p.getByRole("button", { name, exact: true }).last().click();
       await login(a, "/", "Миша");
       await a.locator(".profile-link").click();
+      const upload = async (page: Page) => {
+        await page.locator('input[type="file"]').setInputFiles({
+          name: "avatar.png",
+          mimeType: "image/png",
+          buffer: Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        });
+      };
+      const savePhoto = async (page: Page) => {
+        await page.locator(".avatar-editor img").waitFor();
+        await click(page, "Сохранить");
+        await page
+          .locator(".profile-link img")
+          .evaluate((img: HTMLImageElement) => img.decode());
+      };
+      await upload(a);
+      await savePhoto(a);
+      await a.locator(".profile-link").click();
       await click(a, "Выйти из аккаунта");
       await a.getByLabel("Ваш никнейм").fill("миша");
       await a.getByLabel("Пароль", { exact: true }).fill("п а!5");
       await a.locator(".account form .primary").click();
-      await a.locator(".profile-link").waitFor();
+      await a.locator(".profile-link img").waitFor();
       if (pg && process.argv.includes("--defense")) {
         await click(a, "Создать лобби");
         await click(a, "Создать лобби");
         await a.waitForURL("**/lobby/*");
         await login(b, new URL(a.url()).pathname, "Катя");
         await click(b, "Присоединиться");
+        await b.locator(".seat img").waitFor();
+        await b.locator(".profile-link").click();
+        if (process.env.TEST_AVATAR_URL) {
+          await b.locator("#avatar-link").fill(process.env.TEST_AVATAR_URL);
+          await click(b, "Показать");
+        } else await upload(b);
+        if (process.env.CAPTURE_MOBILE) {
+          await b.locator(".avatar-editor img").waitFor();
+          await b.screenshot({ path: ".test-avatar.png" });
+        }
+        await savePhoto(b);
+        await a.locator(".seat img").nth(1).waitFor();
         await click(b, "Я готов");
         await click(a, "Я готов");
         await click(a, "Начать игру");
@@ -100,6 +132,10 @@ async function smoke() {
           assert.equal(await b.locator(".playingcard:enabled").count(), 0);
         };
         await a.locator('[data-card="Д♦"]:enabled').waitFor();
+        for (const page of [a, b]) {
+          await page.locator(".opponents img").waitFor();
+          await page.locator("b[data-place] img").waitFor();
+        }
         if (process.env.CAPTURE_MOBILE)
           await a.locator(".hand").screenshot({ path: ".test-hearts.png" });
         await a.locator('[data-card="Д♦"]').click();

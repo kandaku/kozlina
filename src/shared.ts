@@ -26,8 +26,8 @@ export const options = config.safeExtend({
   password,
 });
 export type Options = z.infer<typeof options>;
-export type User = { id: string; nickname: string };
-export type Player = Participant & {
+export type User = { id: string; nickname: string; avatarId?: string | null };
+export type Player = Participant & User & {
   isReady: boolean;
   online: boolean;
   isBot: boolean;

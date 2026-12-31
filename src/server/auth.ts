@@ -59,7 +59,12 @@ export async function authenticate(
     ? null
     : await db.user.findUnique({
         where: { nicknameKey: normalized },
-        select: { id: true, nickname: true, passwordHash: true },
+        select: {
+          id: true,
+          nickname: true,
+          avatarId: true,
+          passwordHash: true,
+        },
       });
   if (!register) {
     const valid = await matches(
@@ -70,7 +75,11 @@ export async function authenticate(
       throw new Fault(401, "Неверный никнейм или пароль.");
   }
   const user = existing
-    ? { id: existing.id, nickname: existing.nickname }
+    ? {
+        id: existing.id,
+        nickname: existing.nickname,
+        avatarId: existing.avatarId,
+      }
     : { id: randomUUID(), nickname };
   const sid = randomUUID();
   const issued = Math.floor(Date.now() / 1000);
@@ -119,7 +128,9 @@ export async function session(header?: string) {
     if (!payload.sub || !payload.jti) return null;
     const s = await db.session.findUnique({
       where: { id: payload.jti, userId: payload.sub, tokenHash: digest(token) },
-      include: { user: { select: { id: true, nickname: true } } },
+      include: {
+        user: { select: { id: true, nickname: true, avatarId: true } },
+      },
     });
     return s && s.expiresAt.getTime() > Date.now() ? s : null;
   } catch (e) {

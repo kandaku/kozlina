@@ -142,7 +142,7 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
       }),
       400,
     );
-    const g = await registerPlayer("  Иван   Иванов ");
+    const g = await registerPlayer("  Иван   Иванов ", "192.0.2.56");
     const jwt = g.cookie.split("=")[1];
     const claims = JSON.parse(
       Buffer.from(jwt.split(".")[1], "base64url").toString(),
@@ -158,7 +158,40 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     );
     const login = await call("", "auth/login", "POST", credentials);
     assert.equal(login.status, 200);
-    assert.deepEqual(await login.json(), { id: g.id, nickname: "Иван Иванов" });
+    assert.deepEqual(await login.json(), {
+      id: g.id,
+      nickname: "Иван Иванов",
+      avatarId: null,
+    });
+    const png =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    await expect(call("", "auth/avatar", "POST", png), 401);
+    for (const value of [
+      "https://127.0.0.1/test.jpg",
+      "http://example.org/a.jpg",
+      "data:image/png;base64,ZmFrZQ==",
+    ])
+      await expect(g.request("auth/avatar", "POST", value), 400);
+    const avatar = await expect<string>(g.request("auth/avatar", "POST", png));
+    assert.match(avatar, /^data:image\/webp;base64,/);
+    const nickname = "Иван Иванов";
+    const saved = await expect<User>(
+      g.request("auth/me", "PATCH", { nickname, avatar }),
+    );
+    assert(saved.avatarId);
+    const path = "avatars/" + saved.avatarId;
+    const photo = await g.request(path);
+    assert.equal(photo.headers.get("content-type"), "image/webp");
+    const bytes = Buffer.from(await photo.arrayBuffer());
+    assert(bytes.length <= 24000);
+    assert.equal(bytes.toString("ascii", 8, 12), "WEBP");
+    assert.equal(
+      (await expect<User>(g.request("auth/me", "PATCH", { nickname })))
+        .avatarId,
+      saved.avatarId,
+    );
+    await expect(g.request("auth/me", "PATCH", { nickname, avatar: null }));
+    await expect(g.request(path), 404);
     const second = login.headers.get("set-cookie")!.split(";")[0];
     assert.notEqual(g.cookie, second);
     await expect(call(second, "auth/logout", "POST"));
