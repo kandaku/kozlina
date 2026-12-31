@@ -1,9 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apply, initial, InvalidMove, legal, view } from "../src/game/kozel";
-import { rules, presets, suits, Rules } from "../src/game/rules";
+import {
+  apply,
+  initial,
+  InvalidMove,
+  legal,
+  view,
+} from "../src/game/kozel/engine";
+import { rules, presets, suits, Rules } from "../src/game/kozel/rules";
 import { formats, GameMode, modes, team } from "../src/game/modes";
-import { decide } from "../src/game/bot";
+import { decide } from "../src/game/kozel/bot";
 const players = (mode: GameMode) =>
   Array.from({ length: modes[mode].playerCount }, (_, seat) => ({
     id: String(seat),

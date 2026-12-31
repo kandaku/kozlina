@@ -1,23 +1,17 @@
+import { useCardDrag } from "../../../components/useCardDrag";
+import type { MatchProps } from "../../ui";
 import { useEffect, useState, useRef, type RefObject } from "react";
-import type { View, Move } from "../game/kozel";
-import { PlayerCard, useTurnMotion } from "./PlayerCard";
-import {
-  Card,
-  comparable,
-  rank,
-  rules,
-  suit,
-  suits,
-  trumps,
-} from "../game/rules";
-import { winReward, type Room } from "../shared";
+import type { View, Move } from "../engine";
+import { PlayerCard, useTurnMotion } from "../../../components/PlayerCard";
+import { Card, comparable, rank, rules, suit, suits, trumps } from "../rules";
+import { winReward } from "../../../shared";
 import { Gem } from "lucide-react";
-import { ReactionPicker, useReactions, type Connection } from "./Reactions";
+import { ReactionPicker, useReactions } from "../../../components/Reactions";
 import { Summary } from "./Variants";
 import CardMotion from "./CardMotion";
-import { useMatchState } from "./useMatchState";
-import { canPlace, sameSuit, wild, type Defense } from "../game/shaha";
-import type { Rules } from "../game/rules";
+import { useMatchState } from "../../../components/useMatchState";
+import { canPlace, sameSuit, wild, type Defense } from "../shaha";
+import type { Rules } from "../rules";
 
 function Face({ c }: { c: Card }) {
   const index =
@@ -53,13 +47,6 @@ function Clock({ until, limit }: { until: number; limit: number }) {
     </div>
   );
 }
-type Drag = {
-  card: Card;
-  pointer: number;
-  x: number;
-  y: number;
-  inside: boolean;
-};
 function Hand({
   cards,
   allowed,
@@ -81,18 +68,19 @@ function Hand({
   defend?: (c: Card, target?: Card) => void;
   dragging?: (card?: Card) => void;
 }) {
-  const [drag, set] = useState<Drag | null>(null);
-  const origin = useRef({ x: 0, y: 0 });
-  function hit(x: number, y: number) {
-    const rect = table.current?.getBoundingClientRect();
-    return (
-      !!rect &&
-      x >= rect.left &&
-      x <= rect.right &&
-      y >= rect.top &&
-      y <= rect.bottom
-    );
-  }
+  const { drag, bind } = useCardDrag<Card>({
+    table,
+    onDrag: dragging,
+    onTap: toggle,
+    onDrop(card, element) {
+      if (!defend) return play(card);
+      const target = element
+        ?.closest(".face")
+        ?.closest<HTMLElement>("[data-target]")?.dataset.target as
+        Card | undefined;
+      defend(card, target);
+    },
+  });
   return (
     <div className="hand" data-drop={drag?.inside}>
       {cards.map((c) => (
@@ -105,59 +93,7 @@ function Hand({
           aria-label={"Сыграть " + c}
           disabled={!allowed.includes(c)}
           data-trump={trump(c)}
-          onContextMenu={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            if (!e.isPrimary || e.button !== 0 || drag) return;
-            origin.current = { x: e.clientX, y: e.clientY };
-            e.currentTarget.setPointerCapture(e.pointerId);
-            dragging?.(c);
-            set({
-              pointer: e.pointerId,
-              x: e.clientX,
-              y: e.clientY,
-              card: c,
-              inside: false,
-            });
-          }}
-          onPointerMove={(e) => {
-            if (drag?.pointer === e.pointerId)
-              set({
-                ...drag,
-                x: e.clientX,
-                y: e.clientY,
-                inside: hit(e.clientX, e.clientY),
-              });
-          }}
-          onPointerUp={(e) => {
-            if (drag?.pointer !== e.pointerId) return;
-            set(null);
-            dragging?.();
-            if (!allowed.includes(c)) return;
-            if (hit(e.clientX, e.clientY)) {
-              if (defend) {
-                const target = document
-                  .elementFromPoint(e.clientX, e.clientY)
-                  ?.closest(".face")
-                  ?.closest<HTMLElement>("[data-target]")?.dataset.target as
-                  Card | undefined;
-                defend(c, target);
-              } else play(c);
-            } else if (
-              Math.hypot(
-                e.clientX - origin.current.x,
-                e.clientY - origin.current.y,
-              ) < 10
-            )
-              toggle?.(c);
-          }}
-          onPointerCancel={() => {
-            set(null);
-            dragging?.();
-          }}
-          onLostPointerCapture={() => {
-            set(null);
-            dragging?.();
-          }}
+          {...bind(c, allowed.includes(c))}
           onClick={(e) => {
             if (e.detail === 0) (toggle ?? play)(c);
           }}
@@ -369,6 +305,7 @@ function BundleHand({
     </>
   );
 }
+const motionEnd = (play: View) => play.motion?.until ?? 0;
 export default function Match({
   connection,
   room,
@@ -376,15 +313,13 @@ export default function Match({
   send,
   exit,
   host,
-}: {
-  room: Room;
-  connection: Connection;
-  connected: boolean;
-  send: (action: string, body: unknown) => void;
-  exit: () => void;
-  host: boolean;
-}) {
-  const { state, error, refresh } = useMatchState(connection, room, connected);
+}: MatchProps) {
+  const { state, error, refresh } = useMatchState(
+    connection,
+    room,
+    connected,
+    motionEnd,
+  );
   const match = useRef<HTMLElement>(null);
   useTurnMotion(match, state?.play.turn);
   const table = useRef<HTMLDivElement>(null);

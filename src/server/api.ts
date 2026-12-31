@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { thumbnail } from "./avatar";
 import { z } from "zod";
 import { profile, roomCode, ApiError, skinIds, skinPrice } from "../shared";
-import { rules, variantName } from "../game/rules";
+import { legacyPresets } from "../game/core";
+import { GameConflict } from "../game/engine";
 import {
   cookie,
   authenticate,
@@ -119,7 +120,7 @@ async function route(req: Request, hub: Hub, origin: string) {
         throw new Fault(403, "Только владелец может менять варианты");
       const input = await body(req);
       if (method === "POST") {
-        const value = rules.parse(input);
+        const value = legacyPresets.rules.parse(input);
         const key = { userId: id, name: value.name };
         await db.preset.upsert({
           where: { userId_name: key },
@@ -127,7 +128,7 @@ async function route(req: Request, hub: Hub, origin: string) {
           update: { rules: value },
         });
       } else {
-        const name = variantName.parse(input?.name);
+        const name = legacyPresets.name.parse(input?.name);
         await db.preset.deleteMany({ where: { userId: id, name } });
       }
     } else if (method !== "GET") throw new Fault(405, "Метод недоступен");
@@ -260,6 +261,7 @@ export function api(hub: Hub, origin: string) {
     } catch (error) {
       let e = new Fault(503, "Сервер временно недоступен. Повторите попытку.");
       if (error instanceof Fault) e = error;
+      else if (error instanceof GameConflict) e = new Fault(409, error.message);
       else if (error instanceof z.ZodError || error instanceof SyntaxError)
         e = new Fault(
           400,

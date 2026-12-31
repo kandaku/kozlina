@@ -4,8 +4,8 @@ import { once } from "node:events";
 import { database } from "./database";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
-import type { GameState } from "../src/game/kozel";
-import { deck } from "../src/game/rules";
+import type { GameState } from "../src/game/kozel/engine";
+import { deck } from "../src/game/kozel/rules";
 
 async function smoke() {
   const dev = process.argv.includes("--dev");

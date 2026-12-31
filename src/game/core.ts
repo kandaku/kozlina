@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { format, formats, GameMode } from "./modes";
-import { preview } from "./preview";
-import { rules } from "./rules";
+import { format, type GameMode } from "./modes";
+import { preview } from "./preview/definition";
+import { kozel } from "./kozel/definition";
 import { defaultTurnSeconds } from "./timing";
 
 export type Participant = {
@@ -10,14 +10,26 @@ export type Participant = {
   seat: number;
   team: number | null;
 };
-export interface Engine<State, Public, Personal, Action, Rules> {
-  initial(players: Participant[], rules: Rules): State;
-  apply(state: State, actor: string, action: Action): State;
-  publicState(state: State): Public;
-  personalState(state: State, actor: string): Personal;
+export { kozelPresets as legacyPresets } from "./kozel/definition";
+type Definition = {
+  id: string;
+  name: string;
+  version: number;
+  formats: GameMode[];
+  bots: boolean;
+  reactions: boolean;
+  timerHint: string | null;
+  endAction: "return" | "finish-preview";
+  valid: (format: GameMode, input: unknown) => boolean;
+};
+export const rulesets = [kozel, preview] satisfies Definition[];
+export const defaultRuleset = kozel;
+export type RulesetId = (typeof rulesets)[number]["id"];
+export function ruleset(id: string) {
+  const match = rulesets.find((rule) => rule.id === id);
+  if (!match) throw new Error("Неизвестный режим игры");
+  return match;
 }
-export const kozel = { id: "kozel", name: "Козёл", formats, version: 1, rules };
-export const rulesets = [kozel, preview];
 const baseSettings = z.strictObject({
   turnTimeLimit: z
     .number()
@@ -38,23 +50,14 @@ export const config = z
   })
   .refine(
     (c) =>
-      (!c.settings.rules.shaha || c.gameMode === "DUEL") &&
       rulesets.some(
         (r) =>
           r.id === c.rulesetId &&
           r.version === c.rulesetVersion &&
           r.formats.includes(c.gameMode) &&
-          r.rules.safeParse(c.settings.rules).success,
+          r.valid(c.gameMode, c.settings.rules),
       ),
     "Разновидность или параметры недоступны для этого формата",
   );
 export type GameConfig = z.infer<typeof config>;
 export type GameSettings = GameConfig["settings"];
-export type Ruleset<State, Public, Personal, Action, Rules> = {
-  id: string;
-  version: number;
-  name: string;
-  formats: GameMode[];
-  rules: z.ZodType<Rules>;
-  engine: Engine<State, Public, Personal, Action, Rules>;
-};

@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { formats, modes, GameMode, team } from "../game/modes";
-import { rulesets } from "../game/core";
+import {
+  defaultRuleset,
+  ruleset,
+  rulesets,
+  type GameSettings,
+} from "../game/core";
 import { defaultTurnSeconds } from "../game/timing";
 import { Room, privacy, Options } from "../shared";
-import { rules, presets, shaha } from "../game/rules";
-import Variants from "./Variants";
-export function position(index: number, count: number) {
-  const angle = (index * 2 * Math.PI) / count;
-  return {
-    left: 50 + Math.sin(angle) * 37 + "%",
-    top: 50 + Math.cos(angle) * 38 + "%",
-  };
-}
+import { gameUI } from "../game/client";
+import { position } from "./Table";
 export default function Settings({
   room,
   save,
@@ -20,21 +18,19 @@ export default function Settings({
   save: (data: Options) => void;
 }) {
   const [gameMode, choose] = useState<GameMode>(room?.gameMode ?? "DUEL");
-  const [kind, pick] = useState(room?.rulesetId ?? "kozel");
+  const [kind, pick] = useState(room?.rulesetId ?? defaultRuleset.id);
+  const rule = ruleset(kind);
+  const { Editor, defaults, changeFormat } = gameUI[rule.id];
   const [turn, setTurn] = useState(
-    room?.rulesetId === "kozel"
+    room && rule.timerHint
       ? (room.settings.turnTimeLimit ?? 0)
       : defaultTurnSeconds,
   );
   const times = [
     ...new Set([0, 5, 10, 15, 30, 45, 60, 90, 120, 180, turn]),
   ].sort((a, b) => a - b);
-  const [variant, setVariant] = useState(() =>
-    room?.rulesetId === "kozel"
-      ? rules.parse(room.settings.rules)
-      : room && room.gameMode !== "DUEL"
-        ? presets[0]
-        : shaha,
+  const [variant, setVariant] = useState<GameSettings["rules"]>(
+    () => room?.settings.rules ?? defaults(gameMode),
   );
   const [visibility, show] = useState<Options["visibility"]>(
     room?.visibility ?? "PUBLIC",
@@ -44,7 +40,7 @@ export default function Settings({
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
-        const rule = rulesets.find((v) => v.id === kind)!;
+
         save({
           name: String(f.get("name")),
           visibility,
@@ -54,9 +50,9 @@ export default function Settings({
           password:
             visibility === "PRIVATE" ? String(f.get("password")) : undefined,
           settings: {
-            turnTimeLimit: kind === "kozel" ? turn || null : null,
+            turnTimeLimit: rule.timerHint ? turn || null : null,
             reconnectTimeout: Number(f.get("timeout")),
-            rules: kind === "kozel" ? variant : {},
+            rules: variant,
           },
         });
       }}
@@ -80,16 +76,12 @@ export default function Settings({
             <button
               type="button"
               className="mode"
+              disabled={!rule.formats.includes(m)}
               aria-pressed={gameMode === m}
               key={m}
               onClick={() => {
-                if (m !== "DUEL" && variant.shaha) setVariant(presets[0]);
-                if (
-                  m === "DUEL" &&
-                  gameMode !== "DUEL" &&
-                  variant === presets[0]
-                )
-                  setVariant(shaha);
+                if (changeFormat)
+                  setVariant(changeFormat(variant, gameMode, m));
                 choose(m);
               }}
             >
@@ -108,7 +100,19 @@ export default function Settings({
       </div>
       <label>
         Разновидность
-        <select name="rule" value={kind} onChange={(e) => pick(e.target.value)}>
+        <select
+          name="rule"
+          value={kind}
+          onChange={(e) => {
+            const next = ruleset(e.target.value);
+            pick(next.id);
+            setVariant(
+              room?.rulesetId === next.id && room.gameMode === gameMode
+                ? room.settings.rules
+                : gameUI[next.id].defaults(gameMode),
+            );
+          }}
+        >
           {rulesets.map((r) => (
             <option
               key={r.id}
@@ -163,7 +167,7 @@ export default function Settings({
           />
         </label>
       )}
-      {kind === "kozel" && (
+      {rule.timerHint && (
         <label>
           Таймер хода
           <select
@@ -177,18 +181,13 @@ export default function Settings({
               </option>
             ))}
           </select>
-          <small>
-            По истечении времени сервер сам выберет карту или козырь.
-          </small>
+          <small>{rule.timerHint}</small>
         </label>
       )}
-      {kind === "kozel" && (
-        <Variants r={variant} set={setVariant} mode={gameMode} />
+      {Editor && (
+        <Editor key={kind} value={variant} set={setVariant} mode={gameMode} />
       )}
-      <button
-        disabled={kind === "kozel" && !rules.safeParse(variant).success}
-        className="primary"
-      >
+      <button disabled={!rule.valid(gameMode, variant)} className="primary">
         {room ? "Сохранить" : "Создать лобби"}
       </button>
     </form>

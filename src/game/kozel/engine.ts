@@ -8,7 +8,8 @@ import {
 } from "./shaha";
 import type { Motion } from "./timing";
 import { z } from "zod";
-import type { Participant } from "./core";
+import type { Participant } from "../core";
+import { GameConflict } from "../engine";
 import {
   card,
   Card,
@@ -246,7 +247,7 @@ export function finish(s: State, r: Rules) {
     s.winners = s.score.flatMap((v, i) => (v === won ? [i] : []));
   }
 }
-export class InvalidMove extends Error {}
+export class InvalidMove extends GameConflict {}
 function building(s: State) {
   return s.trick[0]?.seat === s.turn;
 }

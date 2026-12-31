@@ -23,17 +23,14 @@ import {
   Player,
 } from "../shared";
 import { modes } from "../game/modes";
-import { rulesets } from "../game/core";
+import { defaultRuleset, ruleset } from "../game/core";
+import { gameUI } from "../game/client";
 import Home, { Cards } from "./Home";
 import Settings from "./Settings";
 import Table from "./Table";
-import Guide from "./Guide";
 import { Bot } from "lucide-react";
-import Match from "./Match";
 import Avatar from "./Avatar";
 import { CardShop } from "./PlayerCard";
-import { Summary } from "./Variants";
-import { rules } from "../game/rules";
 
 class Failure extends Error {
   constructor(
@@ -421,6 +418,8 @@ export default function Client() {
     </form>
   );
   const r = room?.code === code ? room : null;
+  const rule = r ? ruleset(r.rulesetId) : defaultRuleset;
+  const { Match, Guide, Summary } = gameUI[rule.id];
   const host = r?.hostId === uid;
   const playing = r?.status === "PLAYING";
   const ready = r?.players.find((p) => p.id === uid)?.isReady;
@@ -453,7 +452,7 @@ export default function Client() {
               </span>
             </button>
           )}
-          <Guide room={r} />
+          {Guide && <Guide room={r} />}
         </div>
       </header>
       <main>
@@ -536,13 +535,11 @@ export default function Client() {
                 <div className="roomTitle">
                   <h1>{r.name}</h1>
                   <small>
-                    {modes[r.gameMode].name} ·{" "}
-                    {rulesets.find((rule) => rule.id === r.rulesetId)?.name} ·{" "}
-                    {r.players.length}/{modes[r.gameMode].playerCount} ·{" "}
-                    {privacy[r.visibility]} · Переподключение{" "}
-                    {r.settings.reconnectTimeout} с
+                    {modes[r.gameMode].name} · {rule.name} · {r.players.length}/
+                    {modes[r.gameMode].playerCount} · {privacy[r.visibility]} ·
+                    Переподключение {r.settings.reconnectTimeout} с
                     {!playing && " · Закрытие через час без действий игроков"}
-                    {r.rulesetId === "kozel" &&
+                    {rule.timerHint &&
                       (r.settings.turnTimeLimit
                         ? " · Ход " + r.settings.turnTimeLimit + " с"
                         : " · Без таймера")}
@@ -565,8 +562,9 @@ export default function Client() {
                     </button>
                   </div>
                 )}
-                {playing && r.rulesetId === "kozel" ? (
+                {playing ? (
                   <Match
+                    userId={user.id}
                     key={r.gameId}
                     connection={connection}
                     room={r}
@@ -579,12 +577,7 @@ export default function Client() {
                   />
                 ) : (
                   <>
-                    {r.rulesetId === "kozel" && (
-                      <Summary
-                        r={rules.parse(r.settings.rules)}
-                        mode={r.gameMode}
-                      />
-                    )}
+                    {Summary && <Summary room={r} />}
                     <Table
                       room={r}
                       id={user.id}
@@ -594,9 +587,8 @@ export default function Client() {
                         open("player");
                       }}
                     />
-                    {!playing &&
-                      host &&
-                      r.rulesetId === "kozel" &&
+                    {host &&
+                      rule.bots &&
                       r.players.length < modes[r.gameMode].playerCount && (
                         <form
                           className="botbar"
@@ -632,69 +624,45 @@ export default function Client() {
                           </button>
                         </form>
                       )}
-                    {r.rulesetId === "preview" && (
-                      <small className="hint">
-                        Проверка соединения без карт
-                      </small>
-                    )}
-                    {playing ? (
-                      host && (
-                        <div className="actions">
-                          <button
-                            className="primary"
-                            onClick={() =>
-                              send("finish-preview", { gameId: r.gameId })
-                            }
-                          >
-                            Завершить тестовую партию
-                          </button>
-                        </div>
-                      )
-                    ) : (
-                      <>
-                        <div className="actions">
-                          <button
-                            disabled={!connected}
-                            className={ready ? "" : "primary"}
-                            onClick={() => send("ready", { isReady: !ready })}
-                          >
-                            {ready ? "Не готов" : "Я готов"}
-                          </button>
-                          {host && (
-                            <button
-                              className="primary"
-                              disabled={
-                                !connected ||
-                                r.players.length !==
-                                  modes[r.gameMode].playerCount ||
-                                !r.players.every((p) => p.online && p.isReady)
-                              }
-                              onClick={() => send("start")}
-                            >
-                              Начать игру
-                            </button>
-                          )}
-                        </div>
-                        <div className="actions">
-                          <button
-                            className="plain"
-                            onClick={() => confirm("Выйти из лобби", "leave")}
-                          >
-                            Выйти из лобби
-                          </button>
-                          {host && (
-                            <button
-                              className="plain danger"
-                              onClick={() =>
-                                confirm("Закрыть комнату", "close")
-                              }
-                            >
-                              Закрыть комнату
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
+                    <div className="actions">
+                      <button
+                        disabled={!connected}
+                        className={ready ? "" : "primary"}
+                        onClick={() => send("ready", { isReady: !ready })}
+                      >
+                        {ready ? "Не готов" : "Я готов"}
+                      </button>
+                      {host && (
+                        <button
+                          className="primary"
+                          disabled={
+                            !connected ||
+                            r.players.length !==
+                              modes[r.gameMode].playerCount ||
+                            !r.players.every((p) => p.online && p.isReady)
+                          }
+                          onClick={() => send("start")}
+                        >
+                          Начать игру
+                        </button>
+                      )}
+                    </div>
+                    <div className="actions">
+                      <button
+                        className="plain"
+                        onClick={() => confirm("Выйти из лобби", "leave")}
+                      >
+                        Выйти из лобби
+                      </button>
+                      {host && (
+                        <button
+                          className="plain danger"
+                          onClick={() => confirm("Закрыть комнату", "close")}
+                        >
+                          Закрыть комнату
+                        </button>
+                      )}
+                    </div>
                   </>
                 )}
               </>

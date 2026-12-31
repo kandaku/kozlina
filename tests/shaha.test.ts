@@ -7,10 +7,10 @@ import {
   finish,
   InvalidMove,
   knownPlays,
-} from "../src/game/kozel";
-import { Card, deck, rules, shaha, suit } from "../src/game/rules";
-import { covers, canPlace, orderReply } from "../src/game/shaha";
-import { decide } from "../src/game/bot";
+} from "../src/game/kozel/engine";
+import { Card, deck, rules, shaha, suit } from "../src/game/kozel/rules";
+import { covers, canPlace, orderReply } from "../src/game/kozel/shaha";
+import { decide } from "../src/game/kozel/bot";
 import { config } from "../src/game/core";
 
 function attack(s: ReturnType<typeof start>, cards: Card[], r = shaha) {

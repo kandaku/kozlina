@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { BookOpen, X } from "lucide-react";
-import { shaha, rules, trumps, leads } from "../game/rules";
+import { shaha, rules, trumps, leads } from "../rules";
 import { ShahaText } from "./Variants";
-import { modes } from "../game/modes";
-import type { Room } from "../shared";
+import { modes } from "../../modes";
+import type { Room } from "../../../shared";
 
 export default function Guide({ room }: { room: Room | null }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -41,9 +41,7 @@ export default function Guide({ room }: { room: Room | null }) {
             <X size={20} />
           </button>
         </div>
-        {visible && (
-          <Instructions room={room?.rulesetId === "kozel" ? room : null} />
-        )}
+        {visible && <Instructions room={room} />}
       </dialog>
     </>
   );

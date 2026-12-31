@@ -7,8 +7,8 @@ import { io } from "socket.io-client";
 import { database } from "./database";
 import { formats, modes, GameMode } from "../src/game/modes";
 import type { Room, User, Listing } from "../src/shared";
-import { presets, shaha } from "../src/game/rules";
-import type { View, GameState } from "../src/game/kozel";
+import { presets, shaha } from "../src/game/kozel/rules";
+import type { View, GameState } from "../src/game/kozel/engine";
 
 const options = (gameMode: GameMode = "DUEL") => ({
   gameMode,

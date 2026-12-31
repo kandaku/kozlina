@@ -1,15 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Smile } from "lucide-react";
-import type { Socket } from "socket.io-client";
-import {
-  reactions,
-  type Reaction,
-  type Events,
-  type PlayerEvents,
-} from "../shared";
+import type { Connection } from "./useMatchState";
+import { reactions, type Reaction, type Events } from "../shared";
 
-export type Connection = RefObject<Socket<Events, PlayerEvents> | null>;
 function Emoji({ id }: { id: Reaction }) {
   return (
     <Image

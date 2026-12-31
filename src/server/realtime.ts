@@ -1,3 +1,4 @@
+import { ruleset } from "../game/core";
 import { Server } from "socket.io";
 import type { Server as Http } from "node:http";
 import {
@@ -60,7 +61,7 @@ export function realtime(http: Http, origin: string) {
   const versions = new Map<string, number>();
   const games = new Map<string, string>();
   function rememberGame(r: Room) {
-    if (r.gameId && r.rulesetId === "kozel") games.set(r.code, r.gameId);
+    if (r.gameId && ruleset(r.rulesetId).reactions) games.set(r.code, r.gameId);
     else games.delete(r.code);
   }
   let stopped = false;

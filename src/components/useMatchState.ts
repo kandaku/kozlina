@@ -1,33 +1,41 @@
-import { useEffect, useRef, useState } from "react";
-import type { Events, Room } from "../shared";
-import type { View } from "../game/kozel";
-import type { Connection } from "./Reactions";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import type { Events, PlayerEvents, Room } from "../shared";
+import type { Socket } from "socket.io-client";
+export type Connection = RefObject<Socket<Events, PlayerEvents> | null>;
 
-type Snapshot = {
+type Snapshot<View> = {
   play: View;
   revision: number;
   until: number | null;
   remaining: number;
 };
 
-function snapshot(room: Room, play: View, serverTime: number): Snapshot {
+function snapshot<View>(
+  room: Room,
+  play: View,
+  serverTime: number,
+  motionEnd: (view: View) => number,
+): Snapshot<View> {
   return {
     play,
     revision: room.revision,
-    remaining: Math.max(0, (play.motion?.until ?? 0) - serverTime),
+    remaining: Math.max(0, motionEnd(play) - serverTime),
     until:
       room.deadline === null ? null : Date.now() + room.deadline - serverTime,
   };
 }
 
+const noMotion = () => 0;
+
 // Match is keyed by gameId. The room revision orders socket and REST responses alike.
-export function useMatchState(
+export function useMatchState<View>(
   connection: Connection,
   room: Room,
   connected: boolean,
+  motionEnd: (view: View) => number = noMotion,
 ) {
   const { code, gameId, revision } = room;
-  const [state, set] = useState<Snapshot>();
+  const [state, set] = useState<Snapshot<View>>();
   const [error, fail] = useState(false);
   const [attempt, retry] = useState(0);
   const received = useRef(-1);
@@ -38,14 +46,14 @@ export function useMatchState(
       if (!frame || next.gameId !== gameId || next.revision <= received.current)
         return;
       received.current = next.revision;
-      set(snapshot(next, frame.play, frame.serverTime));
+      set(snapshot(next, frame.play as View, frame.serverTime, motionEnd));
       fail(false);
     };
     socket.on("lobby:updated", update);
     return () => {
       socket.off("lobby:updated", update);
     };
-  }, [connection, gameId]);
+  }, [connection, gameId, motionEnd]);
 
   useEffect(() => {
     if (received.current >= revision || !connected) return;
@@ -65,7 +73,7 @@ export function useMatchState(
         if (controller.signal.aborted || received.current >= data.revision)
           return;
         received.current = data.revision;
-        set(snapshot(data, data.play, data.serverTime));
+        set(snapshot(data, data.play, data.serverTime, motionEnd));
         fail(false);
       } catch {
         if (!controller.signal.aborted && received.current < revision)
@@ -78,7 +86,7 @@ export function useMatchState(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [code, gameId, revision, attempt, connected]);
+  }, [code, gameId, revision, attempt, connected, motionEnd]);
 
   useEffect(() => {
     if (!state?.remaining) return;

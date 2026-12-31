@@ -9,8 +9,8 @@ import {
   leads,
   scores,
   rules,
-} from "../game/rules";
-import { GameMode } from "../game/modes";
+} from "../rules";
+import { GameMode } from "../../modes";
 
 export function Summary({ r, mode }: { r: Rules; mode: GameMode }) {
   if (r.shaha)

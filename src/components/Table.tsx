@@ -1,8 +1,15 @@
 import { Crown, Plus, Check, Ellipsis } from "lucide-react";
 import { Room, Player } from "../shared";
 import { modes, team } from "../game/modes";
-import { position } from "./Settings";
+
 import Avatar from "./Avatar";
+export function position(index: number, count: number) {
+  const angle = (index * 2 * Math.PI) / count;
+  return {
+    left: 50 + Math.sin(angle) * 37 + "%",
+    top: 50 + Math.cos(angle) * 38 + "%",
+  };
+}
 export default function Table({
   room: r,
   id,
@@ -11,8 +18,8 @@ export default function Table({
 }: {
   room: Room;
   id: string;
-  sit: (seat: number) => void;
-  manage: (player: Player) => void;
+  sit?: (seat: number) => void;
+  manage?: (player: Player) => void;
 }) {
   const n = modes[r.gameMode].playerCount;
   const my = r.players.find((p) => p.id === id)?.seat ?? 0;
@@ -34,7 +41,7 @@ export default function Table({
             data-team={group}
             className={"seat " + (!p ? "free" : "")}
             disabled={playing || (!!p && !admin)}
-            onClick={() => (p ? manage(p) : sit(seat))}
+            onClick={() => (p ? manage?.(p) : sit?.(seat))}
           >
             {group && <small>Команда {group}</small>}
             {p ? (

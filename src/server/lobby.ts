@@ -1,14 +1,11 @@
 import { Prisma } from "@prisma/client";
-import { dealMs } from "../game/timing";
 import { customAlphabet } from "nanoid";
 import { z } from "zod";
 import { db, Fault, conflict } from "./db";
 import { matches, protect } from "./auth";
-import { config } from "../game/core";
-import { preview } from "../game/preview";
-import { rules } from "../game/rules";
-import { initial, move, view, type GameState } from "../game/kozel";
-import { advance, deadline, type TurnUpdate } from "./turn";
+import { config, ruleset } from "../game/core";
+import { engineFor } from "../game/server";
+import { advance, type TurnUpdate } from "./turn";
 import { isDeepStrictEqual } from "node:util";
 import { modes, team } from "../game/modes";
 import { options, password, Room, Listing, Current } from "../shared";
@@ -89,7 +86,7 @@ export async function read(code: string, id: string, game = false) {
   if (!l.players.some((p) => p.userId === id))
     throw new Fault(403, "Подтвердите вход в комнату", "NOT_MEMBER");
   if (game && l.status !== "PLAYING") conflict("Партия не начата");
-  if (game && l.rulesetId === "kozel") {
+  if (game) {
     const r = snapshot(l);
     const record = await db.game.findUnique({
       where: { id: r.gameId! },
@@ -99,11 +96,7 @@ export async function read(code: string, id: string, game = false) {
     return {
       ...r,
       serverTime: Date.now(),
-      play: view(
-        record.state as unknown as GameState,
-        rules.parse(r.settings.rules),
-        id,
-      ),
+      play: engineFor(r).project(r, record.state, id),
     };
   }
   return snapshot(l);
@@ -260,12 +253,7 @@ export async function change(
           data: { status: "FINISHED", finishedAt: new Date(), deadline: null },
         });
       } else if (action === "tick") {
-        if (
-          !r.deadline ||
-          r.deadline !== input ||
-          r.deadline > Date.now() ||
-          r.rulesetId !== "kozel"
-        )
+        if (!r.deadline || r.deadline !== input || r.deadline > Date.now())
           return;
         turn = await advance(tx, r, id);
       } else if (action === "presence") {
@@ -335,7 +323,7 @@ export async function change(
           conflict("Партия уже началась");
         switch (action) {
           case "bot": {
-            if (r.rulesetId !== "kozel") conflict("Выберите игру с картами");
+            if (!ruleset(r.rulesetId).bots) conflict("Выберите игру с картами");
             const { seat } = z
               .strictObject({ seat: z.number().int().min(0).lt(capacity) })
               .parse(input);
@@ -391,7 +379,7 @@ export async function change(
           }
           case "settings": {
             const next = await settings(input, l);
-            if (next.rulesetId !== "kozel" && l.players.some((p) => p.isBot))
+            if (!ruleset(next.rulesetId).bots && l.players.some((p) => p.isBot))
               conflict("Сначала уберите ботов");
             if (modes[next.gameMode].playerCount < l.players.length)
               conflict("Слишком много участников для этого формата");
@@ -448,16 +436,12 @@ export async function change(
                 seat,
               }),
             );
-            const state =
-              rulesetId === "kozel"
-                ? initial(players, rules.parse(settings.rules))
-                : preview.engine.initial(players, {});
-            if ("turn" in state)
-              state.motion = {
-                kind: "deal",
-                until: Date.now() + dealMs,
-                draw: false,
-              };
+            const { state, deadline } = engineFor(r).start({
+              gameMode,
+              settings,
+              players,
+              deadline: null,
+            });
             await tx.game.create({
               data: {
                 lobbyId,
@@ -476,7 +460,7 @@ export async function change(
                   mode: modes[gameMode],
                 },
                 state,
-                deadline: "turn" in state ? deadline(state, r) : null,
+                deadline: deadline === null ? null : new Date(deadline),
               },
             });
             data.status = "PLAYING";
@@ -491,11 +475,10 @@ export async function change(
               .strictObject({
                 gameId: z.string().uuid(),
                 step: z.number().int().nonnegative(),
-                action: move,
+                action: z.json(),
               })
               .parse(input);
-            if (waiting || r.rulesetId !== "kozel" || gameId !== r.gameId)
-              conflict("Партия недоступна");
+            if (waiting || gameId !== r.gameId) conflict("Партия недоступна");
             if (r.deadline && Date.now() >= r.deadline)
               conflict("Время хода истекло");
             turn = await advance(tx, r, id, { action: command, step });
@@ -503,7 +486,7 @@ export async function change(
           }
           case "return":
           case "finish-preview": {
-            if ((action === "finish-preview") !== (r.rulesetId === "preview"))
+            if (action !== ruleset(r.rulesetId).endAction)
               conflict("Неверный режим игры");
             const { gameId } = z
               .strictObject({ gameId: z.string().uuid() })

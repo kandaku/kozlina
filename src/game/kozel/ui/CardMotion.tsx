@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
-import type { View } from "../game/kozel";
-import { collectMs, dealMs, drawMs, holdMs } from "../game/timing";
+import type { View } from "../engine";
+import { collectMs, dealMs, drawMs, holdMs } from "../timing";
 
 function center(el: Element) {
   const box = el.getBoundingClientRect();

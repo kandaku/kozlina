@@ -1,4 +1,4 @@
-import { best, legal, stronger, type Move, type View } from "./kozel";
+import { best, legal, stronger, type Move, type View } from "./engine";
 import { Card, Rules, Suit, comparable, deck, rank, suits } from "./rules";
 import { groups, covers, wild, orderReply } from "./shaha";
 
