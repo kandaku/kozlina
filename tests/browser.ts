@@ -126,6 +126,14 @@ async function smoke() {
         // Use the isolated database created above to guarantee two valid pairs.
         const { db } = await import("../src/server/db");
         try {
+          assert.equal(
+            new URL(process.env.DATABASE_URL!).hostname,
+            "127.0.0.1",
+          );
+          await db.user.update({
+            where: { nicknameKey: "катя" },
+            data: { diamonds: 15 },
+          });
           const record = await db.game.findFirstOrThrow();
           const state = record.state as unknown as GameState;
           state.turn = 0;
@@ -151,13 +159,49 @@ async function smoke() {
         };
         await a.locator('[data-card="Д♦"]:enabled').waitFor();
         for (const page of [a, b]) {
-          await page.locator(".opponents img").waitFor();
-          await page.locator("b[data-place] img").waitFor();
+          await page.locator('.scoreboard [data-place="1"] img').waitFor();
+          await page.locator('.table-head [data-place="0"] img').waitFor();
+          assert.equal(
+            await page.locator(".table-head .card-count").textContent(),
+            "4",
+          );
           assert.equal(
             await page.locator("header .diamonds").textContent(),
-            "0",
+            page === b ? "15" : "0",
           );
         }
+        await b.locator(".profile-link").click();
+        await click(b, "Карточки");
+        for (const [name, id] of [
+          ["Северное сияние", "aurora"],
+          ["Золотая масть", "royal"],
+          ["Сакура", "sakura"],
+        ]) {
+          await b
+            .locator(".skin-list button")
+            .filter({ hasText: name })
+            .click();
+          const preview = b.locator(".card-shop .player-card");
+          assert.equal(await preview.getAttribute("data-skin"), id);
+          if (process.env.CAPTURE_MOBILE)
+            await preview.screenshot({ path: ".test-" + id + ".png" });
+        }
+        await b
+          .locator(".skin-list button")
+          .filter({ hasText: "Гирлянда" })
+          .click();
+        if (process.env.CAPTURE_MOBILE)
+          await b.screenshot({ path: ".test-shop.png" });
+        await click(b, "Купить и выбрать за 15 алмазов");
+        await b.locator(".card-shop .primary:disabled").waitFor();
+        await click(b, "Отмена");
+        assert.equal(await b.locator("header .diamonds").textContent(), "0");
+        assert.equal(
+          await b.locator(".scoreboard .player-card").getAttribute("data-skin"),
+          "classic",
+        );
+        if (process.env.CAPTURE_MOBILE)
+          await b.screenshot({ path: ".test-panels.png" });
         await click(b, "Реакции");
         const menu = b.locator(".reaction-grid");
         await menu.waitFor();
@@ -173,9 +217,9 @@ async function smoke() {
         await click(b, "Класс");
         await menu.waitFor({ state: "hidden" });
         await a
-          .locator('.opponents .reaction-bubble img[alt="Класс"]')
+          .locator('.scoreboard .reaction-bubble img[alt="Класс"]')
           .waitFor();
-        await b.locator(".hand-label .reaction-bubble").waitFor();
+        await b.locator(".scoreboard .reaction-bubble").waitFor();
         if (process.env.CAPTURE_MOBILE)
           await a.locator(".hand").screenshot({ path: ".test-hearts.png" });
         await a.locator('[data-card="Д♦"]').click();
@@ -206,6 +250,11 @@ async function smoke() {
             });
         }
         await click(a, "Завершить заход");
+        await b.locator('.table-head [data-place="1"]').waitFor();
+        assert.equal(
+          await b.locator(".scoreboard .card-count").textContent(),
+          "2",
+        );
         const cover = (card: string, target: string) =>
           b
             .locator('[data-card="' + card + '"]:enabled')
@@ -213,9 +262,17 @@ async function smoke() {
         const partial = a.locator('.placed [aria-label="Т♠"]');
         await cover("Т♠", "К♦");
         await partial.waitFor();
+        assert.equal(
+          await a.locator(".table-head .card-count").textContent(),
+          "3",
+        );
         assert.equal(await a.locator(".placed").count(), 1);
         await a.reload();
         await partial.waitFor();
+        assert.equal(
+          await a.locator(".table-head .player-card").getAttribute("data-skin"),
+          "classic",
+        );
         await click(b, "Отменить защиту");
         await partial.waitFor({ state: "hidden" });
         await b.locator('.match[data-step="7"]').waitFor();
@@ -227,6 +284,17 @@ async function smoke() {
         await cover("К♠", "Д♦");
         await a.locator('[data-motion="collect"]').waitFor();
         assert.equal(await a.locator(".trick .face").count(), 4);
+        await click(a, "Прервать партию");
+        await click(a, "Подтвердить");
+        await click(b, "Я готов");
+        await click(a, "Я готов");
+        await click(a, "Начать игру");
+        for (const page of [a, b]) {
+          await page
+            .locator('.match [data-place="1"] [data-skin="lights"]')
+            .waitFor();
+          assert.equal(await page.locator(".match .bulbs i").count(), 24);
+        }
         console.log(
           "Пары, переподключение, отмена и сбор взятки в двух профилях: OK",
         );

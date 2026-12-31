@@ -163,6 +163,8 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
       nickname: "Иван Иванов",
       avatarId: null,
       diamonds: 0,
+      cardSkin: "classic",
+      ownedSkins: ["classic"],
     });
     const png =
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -223,6 +225,83 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     d = await registerPlayer("Глеб"),
     other = await registerPlayer("Даша");
   const all = [a, b, c, d];
+  await t.test(
+    "Оформление покупается один раз и меняется только при старте партии",
+    async () => {
+      const host = await registerPlayer("Коллекционер", "192.0.2.72");
+      try {
+        const choose = (skin: string, buy = false) =>
+          host.request("auth/card", "POST", { skin, buy });
+        await expect(choose("lights"), 409);
+        await expect(choose("lights", true), 409);
+        await expect(choose("unknown", true), 400);
+        await expect(
+          host.request("auth/card", "POST", {
+            skin: "lights",
+            buy: true,
+            price: 0,
+          }),
+          400,
+        );
+        await db.user.update({
+          where: { id: host.id },
+          data: { diamonds: 30 },
+        });
+        const { code } = await host.create({
+          ...options(),
+          rulesetId: "kozel",
+          settings: { rules: shaha },
+        });
+        await expect(host.cmd(code, "bot", { seat: 1 }));
+        const start = async () => {
+          await expect(host.cmd(code, "ready", { isReady: true }));
+          return expect(host.cmd(code, "start"));
+        };
+        const first = await start();
+        const results = await Promise.all([
+          choose("lights", true),
+          choose("lights", true),
+        ]);
+        assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+        const account = await expect<import("../src/shared").Account>(
+          host.request("auth/me"),
+        );
+        assert.equal(account.diamonds, 15);
+        assert.deepEqual(account.ownedSkins, ["classic", "lights"]);
+        assert.equal(account.cardSkin, "lights");
+        const check = async (skin: string) => {
+          const room = await expect(host.request("games/" + code));
+          assert.equal(
+            room.players.find((p) => p.id === host.id)?.cardSkin,
+            skin,
+          );
+          assert(!("ownedSkins" in room.players[0]));
+        };
+        await check("classic");
+        await expect(
+          host.request("games/" + code + "/return", "POST", {
+            gameId: first.gameId,
+          }),
+        );
+        const second = await start();
+        await check("lights");
+        await expect(choose("classic"));
+        await check("lights");
+        assert.equal(
+          (await expect<{ diamonds: number }>(choose("lights"))).diamonds,
+          15,
+        );
+        await expect(
+          host.request("games/" + code + "/return", "POST", {
+            gameId: second.gameId,
+          }),
+        );
+        await expect(host.cmd(code, "close"));
+      } finally {
+        host.socket.disconnect();
+      }
+    },
+  );
   await t.test(
     "Закрытие пустующего лобби и партии с ботом через час",
     async () => {

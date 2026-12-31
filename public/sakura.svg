@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 80">
+  <defs>
+    <path id="petal" fill="#ffc9de" d="M0 0Q-10-11-2-15L0-12 2-15Q10-11 0 0"/>
+    <g id="flower">
+      <use href="#petal"/><use href="#petal" transform="rotate(72)"/><use href="#petal" transform="rotate(144)"/><use href="#petal" transform="rotate(216)"/><use href="#petal" transform="rotate(288)"/>
+      <circle r="3" fill="#f3bd86"/>
+    </g>
+  </defs>
+  <path d="M164 39Q147 68 106 64T36 79M134 62Q122 47 93 47M89 66L73 56" stroke="#351c38" fill="none" stroke-width="3"/>
+  <use href="#flower" transform="translate(144 56) rotate(25)" opacity=".8"/>
+  <use href="#flower" transform="translate(102 46) scale(.68)" opacity=".5"/>
+  <use href="#flower" transform="translate(82 65) scale(.8)" opacity=".45"/>
+  <use href="#flower" transform="translate(53 74) scale(.45)" opacity=".5"/>
+  <use href="#petal" transform="translate(53 24) rotate(61) scale(.65)" opacity=".45"/>
+  <use href="#petal" transform="translate(22 57) rotate(-35) scale(.5)" opacity=".5"/>
+</svg>

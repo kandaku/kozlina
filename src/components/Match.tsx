@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, type RefObject } from "react";
 import type { View, Move } from "../game/kozel";
-import Avatar from "./Avatar";
+import { PlayerCard, useTurnMotion } from "./PlayerCard";
 import {
   Card,
   comparable,
@@ -389,6 +389,8 @@ export default function Match({
     until: number | null;
     remaining: number;
   }>();
+  const match = useRef<HTMLElement>(null);
+  useTurnMotion(match, state?.play.turn);
   const table = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{
     step: number;
@@ -471,9 +473,30 @@ export default function Match({
       strong(b).power - strong(a).power,
   );
   const last = g.last;
+  const panel = (seat: number) => {
+    const p = player(seat),
+      side = p.team === null ? seat : p.team - 1;
+    return (
+      <PlayerCard
+        key={p.id}
+        user={p}
+        skin={p.cardSkin}
+        mine={seat === g.seat}
+        count={g.counts[seat]}
+        score={g.score[side]}
+        target={r.target}
+        points={g.points[side]}
+        tricks={g.tricks[side]}
+      >
+        {reaction(p.id)}
+      </PlayerCard>
+    );
+  };
+  const showResults = done && !animating;
   const round = g.history.length + (done ? 0 : 1);
   return (
     <section
+      ref={match}
       className="match"
       data-step={g.step}
       data-motion={animating ? g.motion?.kind : undefined}
@@ -498,20 +521,11 @@ export default function Match({
         <span>Колода · {g.stock}</span>
       </div>
       <div className="scoreboard">
-        {g.points.map((value, i) => (
-          <div key={i} data-team={room.gameMode === "TEAM_2V2" ? i + 1 : null}>
-            <b>{label(i)}</b>
-            <strong>
-              {g.score[i]} / {r.target}
-            </strong>
-            <small>
-              {value === null ? "Очки скрыты до конца кона" : "Очки " + value} ·
-              Взятки {g.tricks[i]}
-            </small>
-          </div>
-        ))}
+        {g.counts.map((_, seat) =>
+          showResults || seat !== g.turn ? panel(seat) : null,
+        )}
       </div>
-      {done && !animating ? (
+      {showResults ? (
         <div className="results">
           <h2>
             {g.phase === "over"
@@ -565,37 +579,7 @@ export default function Match({
         <>
           <div className="arena" ref={table}>
             <div className="table-head">
-              <div className="opponents">
-                {Array.from({ length: room.players.length - 1 }, (_, i) => {
-                  const seat = (g.seat + i + 1) % room.players.length,
-                    p = player(seat);
-                  return (
-                    <div
-                      key={p.id}
-                      data-place={seat}
-                      data-team={p.team}
-                      className={
-                        seat === g.turn && (!animating || collecting)
-                          ? "active"
-                          : ""
-                      }
-                    >
-                      {reaction(p.id)}
-                      <b>
-                        <Avatar user={p} />
-                        {p.nickname}
-                      </b>
-                      <small>
-                        {!p.online
-                          ? "Нет связи"
-                          : (p.team ? "К" + p.team + " · " : "") +
-                            "Карт " +
-                            g.counts[seat]}
-                      </small>
-                    </div>
-                  );
-                })}
-              </div>
+              {panel(g.turn)}
               {g.trump && (
                 <div
                   className="trump-marker"
@@ -721,12 +705,6 @@ export default function Match({
             )}
           </div>
           <div className="row hand-label">
-            {reaction(player(g.seat).id)}
-            <b data-place={g.seat}>
-              <Avatar user={player(g.seat)} />
-              {player(g.seat).nickname}{" "}
-              {player(g.seat).team && "· К" + player(g.seat).team}
-            </b>
             <small>
               {!animating && mine && g.phase === "play"
                 ? r.shaha

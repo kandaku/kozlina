@@ -2,11 +2,12 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { thumbnail } from "./avatar";
 import { z } from "zod";
-import { profile, roomCode, ApiError } from "../shared";
+import { profile, roomCode, ApiError, skinIds, skinPrice } from "../shared";
 import { rules, variantName } from "../game/rules";
 import {
   cookie,
   authenticate,
+  accountSelect,
   nicknameKey,
   session,
   unauthorized,
@@ -141,6 +142,36 @@ async function route(req: Request, hub: Hub, origin: string) {
     );
   }
   if (key === "GET auth/me") return json(s.user);
+  if (key === "POST auth/card") {
+    const { skin, buy } = z
+      .strictObject({ skin: z.enum(skinIds), buy: z.boolean() })
+      .parse(await body(req));
+    const owned = { ownedSkins: { has: skin } };
+    // Test ownership and funds in the write itself, even with multiple tabs.
+    const [account] = await db.user.updateManyAndReturn({
+      where: {
+        id,
+        isBot: false,
+        ...(buy ? { NOT: owned, diamonds: { gte: skinPrice } } : owned),
+      },
+      data: {
+        cardSkin: skin,
+        ...(buy
+          ? { diamonds: { decrement: skinPrice }, ownedSkins: { push: skin } }
+          : {}),
+      },
+      select: accountSelect,
+    });
+    if (!account)
+      throw new Fault(
+        409,
+        buy
+          ? "Недостаточно алмазов или оформление уже куплено."
+          : "Сначала купите это оформление.",
+      );
+    hub.account(id);
+    return json(account);
+  }
   if (key === "POST auth/logout") {
     if ((await current(id))?.status === "PLAYING")
       throw new Fault(409, "Сначала завершите партию");
@@ -170,7 +201,7 @@ async function route(req: Request, hub: Hub, origin: string) {
     const updated = await db.user.update({
       where: { id },
       data: { nickname, nicknameKey: nicknameKey(nickname), ...picture },
-      select: { id: true, nickname: true, avatarId: true, diamonds: true },
+      select: accountSelect,
     });
     if (avatar !== undefined && s.user.avatarId)
       pictures.delete(s.user.avatarId);

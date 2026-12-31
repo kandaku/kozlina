@@ -1,5 +1,6 @@
 import "./globals.css";
 import "./game.css";
+import "./players.css";
 import Client from "../components/Client";
 export const metadata = {
   title: "Козёл · Карточный клуб",

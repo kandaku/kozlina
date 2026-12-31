@@ -1,0 +1,344 @@
+.account-fields:not([hidden]),
+.card-shop,
+.skin-list {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.skin-list {
+  gap: 6px;
+}
+.skin-list button {
+  justify-content: flex-start;
+  padding: 7px 10px;
+  text-align: left;
+}
+.skin-list button[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: #30483d;
+}
+.skin-list button > :last-child {
+  margin-left: auto;
+}
+.equipped {
+  color: var(--gold);
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  gap: 4px;
+}
+.card-shop > .player-panel {
+  width: 100%;
+  margin: 5px auto 2px;
+}
+.skin-sample,
+.player-card {
+  --rim: #4c7067;
+  --accent: #f4d293;
+  --surface: linear-gradient(115deg, #203f37, #132b26);
+  color: #fff9e9;
+  background: var(--surface);
+  border: 1px solid var(--rim);
+}
+.skin-sample {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  font: 20px/1 Georgia;
+  width: 38px;
+  height: 30px;
+  border-radius: 8px;
+  flex: none;
+}
+.scoreboard {
+  justify-content: center;
+  align-items: stretch;
+}
+.player-panel {
+  min-width: 0;
+  container-type: inline-size;
+  max-width: 368px;
+  flex: 1 1 0;
+}
+.table-head .player-panel {
+  width: 100%;
+  margin: auto;
+}
+.player-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "portrait title score" "portrait stats stats";
+  align-items: center;
+  gap: 4px 11px;
+  position: relative;
+  isolation: isolate;
+  padding: 10px 14px;
+  height: 100%;
+  border-radius: 15px;
+  box-shadow:
+    0 3px 8px #0002,
+    inset 0 1px #ffffff0f;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.table-head .player-card {
+  box-shadow:
+    0 0 0 2px #09291e,
+    0 0 0 3px #f4d293,
+    0 4px 15px #07211777;
+}
+.player-title,
+.player-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.player-title {
+  grid-area: title;
+}
+.player-title b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 16px;
+}
+.player-title em {
+  font-size: 11px;
+  color: var(--team, var(--accent));
+  font-style: normal;
+  white-space: nowrap;
+}
+.player-title svg {
+  color: #ffb6a8;
+  flex: none;
+}
+.player-portrait {
+  grid-area: portrait;
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.player-portrait .avatar {
+  margin: 0;
+  width: 44px;
+  height: 44px;
+  font-size: 22px;
+  border: 2px solid var(--team, var(--accent));
+  color: var(--accent);
+  background: #031c20aa;
+}
+.player-portrait .reaction-bubble {
+  bottom: -4px;
+  width: 54px;
+}
+.player-card strong {
+  grid-area: score;
+  color: var(--accent);
+  font: bold 22px/1 Georgia;
+  white-space: nowrap;
+}
+.player-card strong span {
+  font-size: 16px;
+  font-weight: 400;
+}
+.player-stats {
+  grid-area: stats;
+  color: #e3e7df;
+  font-size: 13px;
+  gap: 12px;
+  line-height: 1.35;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.card-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+  font-weight: bold;
+}
+@container (max-width:290px) {
+  .player-card {
+    padding: 9px;
+    gap: 6px;
+    grid-template-areas: "portrait title score" "stats stats stats";
+  }
+  .player-portrait .avatar {
+    width: 30px;
+    height: 30px;
+    font-size: 15px;
+  }
+  .player-portrait .reaction-bubble {
+    width: 40px;
+  }
+  .player-title {
+    gap: 3px;
+  }
+  .player-title b {
+    font-size: 14px;
+  }
+  .player-stats {
+    font-size: 12px;
+    gap: 7px;
+    row-gap: 2px;
+  }
+  .player-card strong {
+    font-size: 18px;
+  }
+  .player-card strong span {
+    font-size: 13px;
+  }
+}
+@container (max-width:199px) {
+  .player-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "portrait title" "portrait score" "stats stats";
+    gap: 3px 6px;
+  }
+  .player-stats {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .player-portrait .avatar {
+    width: 25px;
+    height: 25px;
+  }
+}
+@container (max-width:148px) {
+  .player-card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "portrait" "title" "score" "stats";
+    justify-items: center;
+    padding: 7px 4px;
+  }
+  .player-title {
+    max-width: 100%;
+  }
+  .player-stats {
+    justify-content: center;
+  }
+  .card-count {
+    width: 100%;
+    justify-content: center;
+  }
+}
+.scoreboard:has(> :nth-child(4)) > .player-panel {
+  flex-basis: 40%;
+}
+[data-skin="lights"] {
+  --rim: #ad924f;
+  --accent: #ffe69a;
+  --surface:
+    radial-gradient(ellipse at 10% 110%, #17504c, transparent 58%),
+    linear-gradient(125deg, #042325, #101e2b 80%, #601c30);
+}
+.bulbs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.bulbs i {
+  offset-path: inset(0 round 14px);
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #ff7273;
+  background: currentColor;
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 5px currentColor,
+    0 0 10px currentColor,
+    inset 1px 1px 1px #fffb;
+}
+.bulbs i:nth-child(4n + 2) {
+  color: #71eeff;
+}
+.bulbs i:nth-child(4n + 3) {
+  color: #ffda69;
+}
+.bulbs i:nth-child(4n) {
+  color: #66ffac;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bulbs i {
+    animation: twinkle 1.65s ease-in-out infinite alternate;
+  }
+}
+@keyframes twinkle {
+  0%,
+  15% {
+    opacity: 0.54;
+  }
+  85%,
+  100% {
+    opacity: 1;
+    filter: brightness(1.25);
+  }
+}
+[data-skin="aurora"] {
+  --rim: #59ddcd;
+  --accent: #9affea;
+  --surface:
+    radial-gradient(ellipse 52% 150% at 92% -42%, #4aedd4aa, transparent 64%),
+    linear-gradient(
+      117deg,
+      #18294e,
+      #193259 22%,
+      #126168 34%,
+      #21295a 48%,
+      #171c44 65%,
+      #4b3980 84%,
+      #174466
+    );
+}
+.player-card[data-skin="aurora"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(circle, #fff9 1px, transparent 1.4px) 2px 6px/57px 31px,
+    radial-gradient(circle, #d5faff80 0.7px, transparent 1px) 0 0/19px 23px;
+  opacity: 0.65;
+}
+[data-skin="royal"] {
+  --rim: #f2c375;
+  --accent: #ffdc8c;
+  --surface:
+    repeating-linear-gradient(45deg, transparent 0 8px, #ffeeb108 8px 9px),
+    linear-gradient(120deg, #632733, #381822 58%, #702a35);
+}
+.player-card[data-skin="royal"]::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px solid #efc56677;
+  border-radius: 11px;
+  z-index: -1;
+}
+.player-card[data-skin="royal"]::after {
+  content: "♠ ♥ ♦ ♣";
+  position: absolute;
+  right: 9px;
+  bottom: 0;
+  font: 25px Georgia;
+  color: #ffdc8c26;
+  z-index: -1;
+}
+[data-skin="sakura"] {
+  --rim: #ee99be;
+  --accent: #ffcbde;
+  --surface: linear-gradient(130deg, #6e3c60, #402543 58%, #853961);
+}
+.player-card[data-skin="sakura"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  background: url("/sakura.svg") right bottom / auto 100% no-repeat;
+}

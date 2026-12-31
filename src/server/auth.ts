@@ -11,6 +11,14 @@ import { parse, serialize } from "cookie";
 import { db, Fault } from "./db";
 
 const lifetime = 30 * 86400;
+export const accountSelect = {
+  id: true,
+  nickname: true,
+  avatarId: true,
+  diamonds: true,
+  cardSkin: true,
+  ownedSkins: true,
+} as const;
 const key = "kozel";
 const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
@@ -60,10 +68,7 @@ export async function authenticate(
     : await db.user.findUnique({
         where: { nicknameKey: normalized },
         select: {
-          id: true,
-          nickname: true,
-          avatarId: true,
-          diamonds: true,
+          ...accountSelect,
           passwordHash: true,
         },
       });
@@ -81,8 +86,16 @@ export async function authenticate(
         nickname: existing.nickname,
         avatarId: existing.avatarId,
         diamonds: existing.diamonds,
+        cardSkin: existing.cardSkin,
+        ownedSkins: existing.ownedSkins,
       }
-    : { id: randomUUID(), nickname, diamonds: 0 };
+    : {
+        id: randomUUID(),
+        nickname,
+        diamonds: 0,
+        cardSkin: "classic",
+        ownedSkins: ["classic"],
+      };
   const sid = randomUUID();
   const issued = Math.floor(Date.now() / 1000);
   const exp = issued + lifetime;
@@ -132,7 +145,7 @@ export async function session(header?: string) {
       where: { id: payload.jti, userId: payload.sub, tokenHash: digest(token) },
       include: {
         user: {
-          select: { id: true, nickname: true, avatarId: true, diamonds: true },
+          select: accountSelect,
         },
       },
     });

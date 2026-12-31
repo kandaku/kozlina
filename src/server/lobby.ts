@@ -32,10 +32,15 @@ import {
 const generate = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
 const include = {
   players: {
-    include: { user: { select: { nickname: true, avatarId: true } } },
+    include: {
+      user: { select: { nickname: true, avatarId: true, cardSkin: true } },
+    },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
   },
-  games: { where: { status: "PLAYING" }, select: { id: true, deadline: true } },
+  games: {
+    where: { status: "PLAYING" },
+    select: { id: true, deadline: true, cardSkins: true },
+  },
 } satisfies Prisma.LobbyInclude;
 type Lobby = Prisma.LobbyGetPayload<{ include: typeof include }>;
 type Tx = Prisma.TransactionClient;
@@ -86,6 +91,9 @@ export function snapshot(l: Lobby): Room {
       id: p.userId,
       nickname: p.user.nickname,
       avatarId: p.user.avatarId,
+      cardSkin: l.games[0]
+        ? (l.games[0].cardSkins[p.seat] ?? "classic")
+        : p.user.cardSkin,
       seat: p.seat,
       isReady: p.isReady,
       isBot: p.isBot,
@@ -578,6 +586,9 @@ export async function change(
               data: {
                 lobbyId,
                 gameMode,
+                cardSkins: [...r.players]
+                  .sort((a, b) => a.seat - b.seat)
+                  .map((p) => p.cardSkin),
                 rulesetId,
                 rulesetVersion,
                 config: {

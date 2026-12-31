@@ -27,7 +27,27 @@ export const options = config.safeExtend({
 });
 export type Options = z.infer<typeof options>;
 export type User = { id: string; nickname: string; avatarId?: string | null };
-export type Account = User & { diamonds: number };
+export const skinIds = [
+  "classic",
+  "lights",
+  "aurora",
+  "royal",
+  "sakura",
+] as const;
+export type Skin = (typeof skinIds)[number];
+export const skinNames: Record<Skin, string> = {
+  classic: "Классика",
+  lights: "Гирлянда",
+  aurora: "Северное сияние",
+  royal: "Золотая масть",
+  sakura: "Сакура",
+};
+export const skinPrice = 15;
+export type Account = User & {
+  diamonds: number;
+  cardSkin: Skin;
+  ownedSkins: Skin[];
+};
 export const winReward = 15;
 export const reactions = {
   "006": "Улыбка",
@@ -51,6 +71,7 @@ export type Player = Participant &
     isReady: boolean;
     online: boolean;
     isBot: boolean;
+    cardSkin: string;
   };
 export type Room = GameConfig &
   Pick<Options, "name" | "visibility"> & {

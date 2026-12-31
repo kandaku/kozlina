@@ -40,7 +40,6 @@ summary {
 .hand,
 .trick,
 .roundline,
-.opponents,
 .scoreboard,
 .last,
 .last div {
@@ -82,27 +81,12 @@ summary {
 .roundline {
   color: var(--gold);
 }
-.scoreboard > div,
-.opponents > div {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 10px 14px;
-  flex: 1;
-  background: #162d28;
-  min-width: 0;
-}
-.scoreboard b,
-.opponents b,
 .trick small {
   display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--team, var(--ink));
-}
-.scoreboard strong {
-  color: var(--gold);
-  font: 24px Georgia;
 }
 .arena,
 .results {
@@ -120,7 +104,7 @@ summary {
   align-items: center;
   gap: 8px;
 }
-.table-head:has(.trump-marker):has(.opponents > :only-child) {
+.table-head:has(.trump-marker) {
   padding-left: 64px;
 }
 .trump-marker {
@@ -147,7 +131,7 @@ summary {
   color: #b51e32;
 }
 @media (max-width: 650px), (max-height: 520px) {
-  .table-head:has(.trump-marker):has(.opponents > :only-child) {
+  .table-head:has(.trump-marker) {
     padding-left: 54px;
   }
   .trump-marker {
@@ -159,27 +143,11 @@ summary {
     font-size: 28px;
   }
 }
-.opponents {
-  flex-direction: row-reverse;
-  justify-content: center;
-}
-.opponents > div {
-  background: #09291fbb;
-  max-width: 180px;
-  padding: 7px;
-}
-.opponents .active {
-  border-color: var(--gold);
-  box-shadow: 0 0 14px #efd09838;
-}
-.opponents > div,
-.hand-label,
 .reaction-picker {
   position: relative;
 }
 .hand-label small {
-  margin-left: auto;
-  text-align: right;
+  margin-right: auto;
 }
 .reaction-picker {
   flex: none;
@@ -233,11 +201,7 @@ summary {
   filter: drop-shadow(0 4px 5px #07171180);
   animation: reaction-pop 3s ease both;
 }
-.hand-label .reaction-bubble {
-  left: 0;
-  translate: none;
-  bottom: 100%;
-}
+
 @keyframes reaction-pop {
   0% {
     transform: scale(0.6);
@@ -361,23 +325,6 @@ button.playingcard:enabled:hover {
   align-self: center;
 }
 @media (max-width: 600px) {
-  .scoreboard > div {
-    flex: 1 1 43%;
-    padding: 6px 10px;
-  }
-  .scoreboard strong {
-    font-size: 18px;
-    float: right;
-  }
-  .scoreboard b {
-    display: inline-block;
-    max-width: 60%;
-    font-size: 14px;
-  }
-  .scoreboard small,
-  .opponents small {
-    font-size: 11px;
-  }
   .roundline {
     font-size: 12px;
   }
@@ -403,13 +350,6 @@ button.playingcard:enabled:hover {
   }
   .hand {
     gap: 8px;
-  }
-  .opponents {
-    font-size: 13px;
-    gap: 4px;
-  }
-  .opponents > div {
-    padding: 6px 3px;
   }
   .variants .row {
     flex-wrap: wrap;
@@ -557,9 +497,7 @@ body:has(.dragghost) {
   .scoreboard {
     gap: 5px;
   }
-  .scoreboard > div {
-    padding: 5px 8px;
-  }
+
   .table {
     height: clamp(290px, 42dvh, 365px);
   }
@@ -788,13 +726,6 @@ body:has(.dragghost) {
   .match .dragghost .face {
     width: min(18vw, 72px);
     height: min(25.2vw, 101px);
-  }
-  .match > .row > b[data-place] {
-    flex-shrink: 0;
-    max-width: 40%;
-  }
-  .match > .row > small {
-    text-align: right;
   }
 }
 @media (min-width: 700px) and (min-height: 521px) {

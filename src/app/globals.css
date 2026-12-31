@@ -356,7 +356,7 @@ input[type="checkbox"] {
   display: grid;
   place-items: center;
   padding: 12px;
-  z-index: 2;
+  z-index: 30;
   backdrop-filter: blur(6px);
 }
 .modal {
@@ -517,7 +517,7 @@ main {
   padding: 14px 20px;
   width: max-content;
   max-width: 90%;
-  z-index: 5;
+  z-index: 31;
   pointer-events: none;
 }
 .loading {
@@ -746,18 +746,12 @@ header button.profile-link {
   padding: 7px;
   color: var(--gold);
 }
-.match b[data-place] {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .seat .avatar {
   width: 22px;
   height: 22px;
   font-size: 12px;
 }
 @media (max-width: 600px) {
-  .match .avatar,
   .seat .avatar {
     width: 20px;
     height: 20px;

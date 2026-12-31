@@ -31,6 +31,7 @@ import Guide from "./Guide";
 import { Bot } from "lucide-react";
 import Match from "./Match";
 import Avatar from "./Avatar";
+import { CardShop } from "./PlayerCard";
 import { Summary } from "./Variants";
 import { rules } from "../game/rules";
 
@@ -85,6 +86,7 @@ export default function Client() {
   const [connected, online] = useState(false);
   const [notice, tell] = useState("");
   const [modal, open] = useState<Modal>(null);
+  const [shop, showShop] = useState(false);
   const [target, pick] = useState<Player>();
   const [question, ask] = useState({ label: "", action: "", userId: "" });
   const [pending, invite] = useState("");
@@ -437,6 +439,7 @@ export default function Client() {
               onClick={() => {
                 setAvatar(undefined);
                 setLink("");
+                showShop(false);
                 open("profile");
               }}
             >
@@ -715,28 +718,59 @@ export default function Client() {
             >
               <X size={18} />
             </button>
-            {modal === "profile" && (
+            {modal === "profile" && user && (
               <>
                 <h2>Профиль</h2>
                 <span className="diamonds">
                   <Gem size={18} />
                   Алмазы · {user?.diamonds}
                 </span>
-                {profile}
-                <button
-                  disabled={!!room}
-                  onClick={() =>
-                    run(async () => {
-                      await request("auth/logout", "POST");
-                      reset();
-                      go("/");
-                    })
-                  }
-                >
-                  <LogOut size={16} />
-                  Выйти из аккаунта
-                </button>
-                {room && <small>Сначала выйдите из лобби.</small>}
+                <div className="auth-modes profile-tabs">
+                  <button aria-pressed={!shop} onClick={() => showShop(false)}>
+                    Аккаунт
+                  </button>
+                  <button aria-pressed={shop} onClick={() => showShop(true)}>
+                    Карточки
+                  </button>
+                </div>
+                {shop && (
+                  <CardShop
+                    user={user}
+                    playing={room?.status === "PLAYING"}
+                    choose={(skin, buy) =>
+                      void run(async () => {
+                        const account = await request<User>(
+                          "auth/card",
+                          "POST",
+                          { skin, buy },
+                        );
+                        setUser(account);
+                        tell(
+                          room?.status === "PLAYING"
+                            ? "Выбрано для следующей партии"
+                            : "Оформление выбрано",
+                        );
+                      })
+                    }
+                  />
+                )}
+                <div className="account-fields" hidden={shop}>
+                  {profile}
+                  <button
+                    disabled={!!room}
+                    onClick={() =>
+                      run(async () => {
+                        await request("auth/logout", "POST");
+                        reset();
+                        go("/");
+                      })
+                    }
+                  >
+                    <LogOut size={16} />
+                    Выйти из аккаунта
+                  </button>
+                  {room && <small>Сначала выйдите из лобби.</small>}
+                </div>
               </>
             )}
             {(modal === "create" || modal === "settings") && (
