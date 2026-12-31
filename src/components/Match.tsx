@@ -15,6 +15,7 @@ import { Gem } from "lucide-react";
 import { ReactionPicker, useReactions, type Connection } from "./Reactions";
 import { Summary } from "./Variants";
 import CardMotion from "./CardMotion";
+import { useMatchState } from "./useMatchState";
 import { canPlace, sameSuit, wild, type Defense } from "../game/shaha";
 import type { Rules } from "../game/rules";
 
@@ -383,12 +384,7 @@ export default function Match({
   exit: () => void;
   host: boolean;
 }) {
-  const [state, set] = useState<{
-    play: View;
-    revision: number;
-    until: number | null;
-    remaining: number;
-  }>();
+  const { state, error, refresh } = useMatchState(connection, room, connected);
   const match = useRef<HTMLElement>(null);
   useTurnMotion(match, state?.play.turn);
   const table = useRef<HTMLDivElement>(null);
@@ -396,55 +392,11 @@ export default function Match({
     step: number;
     drag?: Card;
   }>();
-  const [retry, refresh] = useState(0);
-  const [error, fail] = useState(false);
-  const { code, revision, gameId } = room;
+  const { revision, gameId } = room;
   const reaction = useReactions(connection, gameId);
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/games/" + code, {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (res) => {
-        if (!res.ok) throw Error();
-        const data = await res.json();
-        if (data.gameId !== gameId || !data.play) throw Error();
-        if (!controller.signal.aborted) {
-          set({
-            ...data,
-            remaining: Math.max(
-              0,
-              (data.play.motion?.until ?? 0) - data.serverTime,
-            ),
-            until: data.deadline
-              ? Date.now() + data.deadline - data.serverTime
-              : null,
-          });
-          fail(false);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) fail(true);
-      });
-    return () => controller.abort();
-  }, [code, gameId, revision, retry, connected]);
-  useEffect(() => {
-    if (!state?.remaining) return;
-    const timer = setTimeout(
-      () =>
-        set((current) =>
-          current === state ? { ...state, remaining: 0 } : current,
-        ),
-      state.remaining,
-    );
-    return () => clearTimeout(timer);
-  }, [state]);
   if (error)
     return (
-      <button onClick={() => refresh(retry + 1)}>
-        Не удалось загрузить карты. Повторить
-      </button>
+      <button onClick={refresh}>Не удалось загрузить карты. Повторить</button>
     );
   if (!state) return <p>Получаем карты…</p>;
   const g = state.play,

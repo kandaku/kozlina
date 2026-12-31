@@ -175,7 +175,6 @@ export default function Client() {
           if (r) accept(r);
           else setRoom(null);
         }
-        if (active && location.pathname === "/") await listing();
       } catch (e) {
         if (active) fail(e);
       }
@@ -223,8 +222,8 @@ export default function Client() {
     };
   }, [uid, accept, listing, fail, reset]);
   useEffect(() => {
-    if (uid && !code) listing().catch(fail);
-  }, [code, uid, listing, fail]);
+    if (uid && connected && !code) listing().catch(fail);
+  }, [code, uid, connected, listing, fail]);
   useEffect(() => {
     if (room && room.code === code && path !== route(room)) {
       go(route(room), true);

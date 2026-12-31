@@ -1,33 +1,17 @@
 import { Prisma } from "@prisma/client";
-import { dealMs, holdMs, collectMs, drawMs } from "../game/timing";
+import { dealMs } from "../game/timing";
 import { customAlphabet } from "nanoid";
 import { z } from "zod";
-import { db, Fault } from "./db";
+import { db, Fault, conflict } from "./db";
 import { matches, protect } from "./auth";
 import { config } from "../game/core";
 import { preview } from "../game/preview";
 import { rules } from "../game/rules";
-import { decide } from "../game/bot";
-import {
-  initial,
-  apply,
-  move,
-  view,
-  InvalidMove,
-  GameState,
-  canIntercept,
-  knownPlays,
-} from "../game/kozel";
+import { initial, move, view, type GameState } from "../game/kozel";
+import { advance, deadline, type TurnUpdate } from "./turn";
 import { isDeepStrictEqual } from "node:util";
 import { modes, team } from "../game/modes";
-import {
-  options,
-  password,
-  Room,
-  Listing,
-  Current,
-  winReward,
-} from "../shared";
+import { options, password, Room, Listing, Current } from "../shared";
 
 const generate = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 6);
 const include = {
@@ -45,9 +29,6 @@ const include = {
 type Lobby = Prisma.LobbyGetPayload<{ include: typeof include }>;
 type Tx = Prisma.TransactionClient;
 export type Presence = (id: string) => boolean;
-function conflict(msg: string): never {
-  throw new Fault(409, msg);
-}
 function denied(): never {
   throw new Fault(403, "Недостаточно прав");
 }
@@ -210,7 +191,8 @@ export type Command =
   (typeof commands)[number] | "presence" | "rename" | "tick" | "expire";
 export const idleLimit = 60 * 60 * 1000;
 export type Change = {
-  rewarded?: string[];
+  turn?: TurnUpdate;
+  idleAt?: number;
   room: Room | null;
   removed: string[];
   reason: string;
@@ -243,112 +225,6 @@ async function remove(tx: Tx, l: Lobby, ids: string[]) {
   if (ids.includes(l.hostId)) return { hostId: remaining[0].userId };
   return {};
 }
-function autoSeat(s: GameState, r: Room) {
-  const settings = rules.parse(r.settings.rules);
-  const intercept = r.players.find(
-    (p) => p.isBot && canIntercept(s, settings, p.seat),
-  );
-  return intercept?.seat ?? s.turn;
-}
-function deadline(s: GameState, r: Room) {
-  if (s.phase !== "play" && s.phase !== "choose") return null;
-  const acting = autoSeat(s, r);
-  const bot = r.players.some((p) => p.seat === acting && p.isBot);
-  const delay = bot ? 1200 : (r.settings.turnTimeLimit ?? 0) * 1000;
-  return delay ? new Date((s.motion?.until ?? Date.now()) + delay) : null;
-}
-async function advance(
-  tx: Tx,
-  r: Room,
-  id: string,
-  input: unknown,
-  step?: number,
-) {
-  const automatic = step === undefined;
-  const gameId = r.gameId!;
-  const record = await tx.game.findUniqueOrThrow({
-    where: { id: gameId },
-    select: { state: true },
-  });
-  const state = record.state as unknown as GameState;
-  if (state.phase === "over") conflict("Партия уже завершена");
-  if (state.motion && Date.now() < state.motion.until)
-    conflict("Дождитесь окончания раздачи или сбора взятки");
-  if (!automatic && state.step !== step)
-    conflict("Стол уже изменился. Проверьте ход.");
-  const settings = rules.parse(r.settings.rules);
-  const actor = automatic ? state.ids[autoSeat(state, r)] : id;
-  const timedOut = automatic && !r.players.find((p) => p.id === actor)?.isBot;
-  const command =
-    timedOut &&
-    settings.shaha &&
-    state.trick[0]?.seat === state.turn &&
-    (!state.intercepted || state.trick.length === 4)
-      ? { type: "finishLead" as const }
-      : automatic
-        ? decide(
-            view(state, settings, actor),
-            settings,
-            state.sides,
-            knownPlays(state, actor),
-          )
-        : move.parse(input);
-  const stock = state.stock.length;
-  try {
-    apply(state, settings, actor, command);
-  } catch (e) {
-    if (e instanceof InvalidMove) conflict(e.message);
-    throw e;
-  }
-  state.autoSeat = timedOut ? state.ids.indexOf(actor) : null;
-  const draw = state.stock.length < stock;
-  state.motion =
-    command.type === "next"
-      ? { kind: "deal", until: Date.now() + dealMs, draw: false }
-      : (command.type === "play" ||
-            command.type === "bundle" ||
-            command.type === "discardOpen" ||
-            command.type === "cover") &&
-          !state.trick.length
-        ? {
-            kind: "collect",
-            until: Date.now() + holdMs + collectMs + (draw ? drawMs : 0),
-            draw,
-          }
-        : null;
-  const partial =
-    command.type === "undoDefense" ||
-    !!state.defense ||
-    command.type === "undoLead" ||
-    (command.type === "play" && !!settings.shaha);
-  // A manual placement or undo never buys extra thinking time.
-  const nextDeadline = partial
-    ? automatic
-      ? new Date(Date.now() + 850)
-      : r.deadline === null
-        ? null
-        : new Date(r.deadline)
-    : deadline(state, r);
-  await tx.game.update({
-    where: { id: gameId },
-    data: { state, deadline: nextDeadline },
-  });
-  // Only the move that finishes the match pays out, under the lobby row lock.
-  return awardWinners(tx, state);
-}
-async function awardWinners(tx: Tx, state: GameState) {
-  if (state.phase !== "over" || state.winners.length === state.score.length)
-    return [];
-  const ids = state.ids.filter((_, seat) =>
-    state.winners.includes(state.sides[seat]),
-  );
-  const winners = await tx.user.updateManyAndReturn({
-    where: { id: { in: ids }, isBot: false },
-    data: { diamonds: { increment: winReward } },
-    select: { id: true },
-  });
-  return winners.map((p) => p.id);
-}
 export async function change(
   code: string,
   id: string,
@@ -369,7 +245,7 @@ export async function change(
         revision: { increment: 1 },
       };
       let reset = false,
-        rewarded: string[] = [],
+        turn: TurnUpdate | undefined,
         removed: string[] = [],
         reason = "Вы вышли из лобби";
       const waiting = l.status === "WAITING";
@@ -391,7 +267,7 @@ export async function change(
           r.rulesetId !== "kozel"
         )
           return;
-        rewarded = await advance(tx, r, id, null);
+        turn = await advance(tx, r, id);
       } else if (action === "presence") {
         let dirty = false;
         for (const p of l.players) {
@@ -622,7 +498,7 @@ export async function change(
               conflict("Партия недоступна");
             if (r.deadline && Date.now() >= r.deadline)
               conflict("Время хода истекло");
-            rewarded = await advance(tx, r, id, command, step);
+            turn = await advance(tx, r, id, { action: command, step });
             break;
           }
           case "return":
@@ -666,7 +542,14 @@ export async function change(
         (l.visibility === "PUBLIC" || updated.visibility === "PUBLIC") &&
         (!!removed.length ||
           !["ready", "seat", "presence", "move", "tick"].includes(action));
-      return { room, removed, reason, publicChanged, rewarded };
+      return {
+        room,
+        removed,
+        reason,
+        publicChanged,
+        turn,
+        idleAt: updated.lastActivityAt.getTime() + idleLimit,
+      };
     },
     { timeout: 15000, maxWait: 10000 },
   );

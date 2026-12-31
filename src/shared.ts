@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { View } from "./game/kozel";
 import { config, GameConfig, Participant } from "./game/core";
 import type { GameMode } from "./game/modes";
 const clean = (max: number) =>
@@ -96,7 +97,10 @@ export type Current = Pick<Room, "code" | "status"> | null;
 export type ApiError = { error: { message: string; code: string } };
 export interface Events {
   "game:reaction": (gameId: string, userId: string, reaction: Reaction) => void;
-  "lobby:updated": (room: Room) => void;
+  "lobby:updated": (
+    room: Room,
+    frame?: { play: View; serverTime: number },
+  ) => void;
   "lobby:removed": (code: string, reason: string) => void;
   "lobbies:updated": () => void;
   "session:end": () => void;

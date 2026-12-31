@@ -226,6 +226,34 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     other = await registerPlayer("Даша");
   const all = [a, b, c, d];
   await t.test(
+    "После перезапуска закрывается комната с истекающим сроком простоя",
+    async () => {
+      const host = await registerPlayer("Таймер", "192.0.2.78");
+      try {
+        const { code } = await host.create();
+        await db.lobby.update({
+          where: { code },
+          data: { lastActivityAt: new Date(Date.now() - 3600000 + 1000) },
+        });
+        await hub.recover();
+        assert.equal(
+          (await expect(host.request("lobbies/" + code))).status,
+          "WAITING",
+        );
+        await until(
+          async () =>
+            !(await db.lobbyPlayer.findUnique({ where: { userId: host.id } })),
+        );
+        assert.equal(
+          (await db.lobby.findUniqueOrThrow({ where: { code } })).status,
+          "CLOSED",
+        );
+      } finally {
+        host.socket.disconnect();
+      }
+    },
+  );
+  await t.test(
     "Оформление покупается один раз и меняется только при старте партии",
     async () => {
       const host = await registerPlayer("Коллекционер", "192.0.2.72");
@@ -491,6 +519,8 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
         (await expect<Room & { play: View }>(p.request(url))).play;
       const hand = await read(d),
         second = await read(a);
+      assert.equal(started.settings.turnTimeLimit, 60);
+      assert.equal(started.deadline, hand.motion!.until + 60000);
       assert.equal(hand.hand.length, 4);
       assert(!("hands" in second));
       assert.equal(hand.stock, 24);
@@ -516,6 +546,15 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
         d.cmd(code, "finish-preview", { gameId: started.gameId }),
         409,
       );
+      const frames = new Map<string, View>();
+      for (const player of [actor, opponent, other]) {
+        player.socket.once(
+          "lobby:updated",
+          (_room: Room, frame?: { play: View }) => {
+            if (frame) frames.set(player.id, frame.play);
+          },
+        );
+      }
       const moves = await Promise.all([
         play(actor, state.allowed[0]),
         play(actor, state.allowed[0]),
@@ -523,6 +562,10 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
       assert.deepEqual(moves.map((v) => v.status).sort(), [200, 409]);
       const reply = await read(opponent);
       assert.equal(reply.step, 1);
+      await until(async () => frames.size >= 2);
+      assert.deepEqual(frames.get(opponent.id), reply);
+      assert.deepEqual(frames.get(actor.id), await read(actor));
+      assert(!frames.has(other.id));
       await expect(
         opponent.request(url + "/move", "POST", {
           gameId: started.gameId,

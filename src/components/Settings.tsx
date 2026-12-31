@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { formats, modes, GameMode, team } from "../game/modes";
 import { rulesets } from "../game/core";
+import { defaultTurnSeconds } from "../game/timing";
 import { Room, privacy, Options } from "../shared";
 import { rules, presets, shaha } from "../game/rules";
 import Variants from "./Variants";
@@ -20,6 +21,14 @@ export default function Settings({
 }) {
   const [gameMode, choose] = useState<GameMode>(room?.gameMode ?? "DUEL");
   const [kind, pick] = useState(room?.rulesetId ?? "kozel");
+  const [turn, setTurn] = useState(
+    room?.rulesetId === "kozel"
+      ? (room.settings.turnTimeLimit ?? 0)
+      : defaultTurnSeconds,
+  );
+  const times = [
+    ...new Set([0, 5, 10, 15, 30, 45, 60, 90, 120, 180, turn]),
+  ].sort((a, b) => a - b);
   const [variant, setVariant] = useState(() =>
     room?.rulesetId === "kozel"
       ? rules.parse(room.settings.rules)
@@ -45,8 +54,7 @@ export default function Settings({
           password:
             visibility === "PRIVATE" ? String(f.get("password")) : undefined,
           settings: {
-            turnTimeLimit:
-              kind === "kozel" ? Number(f.get("turn")) || null : null,
+            turnTimeLimit: kind === "kozel" ? turn || null : null,
             reconnectTimeout: Number(f.get("timeout")),
             rules: kind === "kozel" ? variant : {},
           },
@@ -160,9 +168,10 @@ export default function Settings({
           Таймер хода
           <select
             name="turn"
-            defaultValue={room ? (room.settings.turnTimeLimit ?? 0) : 30}
+            value={turn}
+            onChange={(e) => setTurn(Number(e.target.value))}
           >
-            {[0, 5, 10, 15, 30, 45, 60, 90, 120, 180].map((n) => (
+            {times.map((n) => (
               <option key={n} value={n}>
                 {n ? n + " с" : "Без таймера"}
               </option>

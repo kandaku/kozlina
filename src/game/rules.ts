@@ -93,7 +93,7 @@ const classic: Rules = {
 export const shaha: Rules = {
   ...classic,
   name: "Козёл с шахой",
-  shaha: { sweep: true, takeover: false, fill: true, blindDiscard: true },
+  shaha: { sweep: false, takeover: false, fill: true, blindDiscard: true },
   hand: 4,
   trump: "random",
   permanent: ["6♠"],

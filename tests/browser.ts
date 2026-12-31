@@ -103,6 +103,12 @@ async function smoke() {
       await a.locator(".profile-link img").waitFor();
       if (pg && process.argv.includes("--defense")) {
         await click(a, "Создать лобби");
+        assert.equal(await a.getByLabel("Таймер хода").inputValue(), "60");
+        assert(
+          !(await a
+            .getByLabel("Шаха в ответе забирает всю взятку")
+            .isChecked()),
+        );
         await click(a, "Создать лобби");
         await a.waitForURL("**/lobby/*");
         await login(b, new URL(a.url()).pathname, "Катя");
@@ -227,6 +233,12 @@ async function smoke() {
           await a.locator("[data-card][aria-pressed=true]").count(),
           0,
         );
+        let moveReads = 0;
+        for (const page of [a, b])
+          page.on("request", (req) => {
+            if (req.method() === "GET" && req.url().includes("/api/games/"))
+              moveReads++;
+          });
         await put("Д♦", 1);
         assert(await a.locator('[data-card="Д♥"]').isDisabled());
         await click(a, "Вернуть последнюю");
@@ -267,8 +279,10 @@ async function smoke() {
           "3",
         );
         assert.equal(await a.locator(".placed").count(), 1);
+        assert.equal(moveReads, 0, "Штатные ходы не требуют GET игры");
         await a.reload();
         await partial.waitFor();
+        assert(moveReads > 0);
         assert.equal(
           await a.locator(".table-head .player-card").getAttribute("data-skin"),
           "classic",

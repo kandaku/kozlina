@@ -60,6 +60,29 @@ test("Заход виден по одной карте, ответ только 
   assert.throws(() => apply(s, shaha, "0", { type: "undoLead" }), InvalidMove);
 });
 const opts = shaha.shaha!;
+test("По умолчанию ход длится минуту и шаха защищает одну карту", () => {
+  const game = { rulesetId: "kozel", rulesetVersion: 1, gameMode: "DUEL" };
+  const settings = (turnTimeLimit?: number | null) =>
+    config.parse({ ...game, settings: { rules: shaha, turnTimeLimit } })
+      .settings;
+  assert.equal(settings().turnTimeLimit, 60);
+  assert.equal(settings(null).turnTimeLimit, null);
+  assert.equal(settings(30).turnTimeLimit, 30);
+  assert.equal(opts.sweep, false);
+  const s = start();
+  s.hands = [
+    ["Т♦", "К♦"],
+    ["6♠", "7♥"],
+  ];
+  s.trump = "♣";
+  attack(s, ["Т♦", "К♦"]);
+  apply(s, shaha, "1", { type: "cover", target: "Т♦", card: "6♠" });
+  const weak = { type: "cover", target: "К♦", card: "7♥" } as const;
+  assert.throws(() => apply(s, shaha, "1", weak), InvalidMove);
+  const saved = rules.parse({ ...shaha, shaha: { ...opts, sweep: true } });
+  apply(s, saved, "1", weak);
+  assert.equal(s.last?.winner, 1);
+});
 function start() {
   const s = initial(
     [0, 1].map((seat) => ({
@@ -126,9 +149,9 @@ test("Сопоставление без привязки к порядку, ко
   assert(!wins(["8♦", "В♦", "6♣"], { ...opts, fill: false }));
   assert(wins(["8♦", "В♦", "6♣"], opts, ["8♦", "В♦", "6♣", "6♦"]));
   assert(wins(["8♣", "В♣", "6♣"], { ...opts, fill: false }));
-  assert(wins(["6♠", "6♥", "7♥"]));
-  assert(!wins(["6♠", "6♥", "7♥"], { ...opts, sweep: false }));
-  assert(wins(["6♠", "8♦", "В♦"], { ...opts, sweep: false }));
+  assert(!wins(["6♠", "6♥", "7♥"]));
+  assert(wins(["6♠", "6♥", "7♥"], { ...opts, sweep: true }));
+  assert(wins(["6♠", "8♦", "В♦"]));
 });
 test("Слабый В♦ не мешает побить Д♦ и К♦ двумя козырями", () => {
   const s = start();
@@ -234,7 +257,7 @@ test("Защита проверяет конкретные пары, сброс 
   assert.equal(copy.last!.winner, 0);
   assert.equal(view(copy, shaha, "0").last!.plays[2].card, null);
 });
-test("Бот бьёт три карты за три отдельных хода, начиная с шахи", () => {
+test("Бот начинает с шахи только при включённом захвате всей взятки", () => {
   const s = start();
   s.trump = "♣";
   s.hands = [
@@ -242,17 +265,25 @@ test("Бот бьёт три карты за три отдельных хода,
     ["8♥", "6♠", "9♥", "Д♠"],
   ];
   attack(s, ["Т♦", "К♦", "Д♦"]);
+  const normal = decide(
+    view(s, shaha, "1"),
+    shaha,
+    s.sides,
+    knownPlays(s, "1"),
+  );
+  assert.equal(normal.type, "bundle");
+  const sweep = { ...shaha, shaha: { ...opts, sweep: true } };
   for (let i = 1; i <= 3; i++) {
     const action = decide(
-      view(s, shaha, "1"),
-      shaha,
+      view(s, sweep, "1"),
+      sweep,
       s.sides,
       knownPlays(s, "1"),
     );
     assert(action.type === "cover");
     if (i === 1) assert.equal(action.card, "6♠");
-    apply(s, shaha, "1", action);
-    const opponent = view(s, shaha, "0");
+    apply(s, sweep, "1", action);
+    const opponent = view(s, sweep, "0");
     assert.equal(opponent.step, i + 4);
     if (i < 3) {
       assert.equal(Object.keys(opponent.defense).length, i);

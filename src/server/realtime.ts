@@ -22,29 +22,40 @@ export function realtime(http: Http, origin: string) {
   });
   const online = (id: string) =>
     !!io.sockets.adapter.rooms.get("user:" + id)?.size;
-  const timers = new Map<string, NodeJS.Timeout>();
-  const turns = new Map<string, NodeJS.Timeout>();
-  function arm(code: string, deadline: number | null, retry = 0) {
-    clearTimeout(turns.get(code));
-    turns.delete(code);
-    if (stopped || !deadline) return;
-    turns.set(
-      code,
-      setTimeout(
-        async () => {
-          turns.delete(code);
-          if (Date.now() < deadline) return arm(code, deadline);
-          try {
-            const c = await change(code, "", "tick", deadline, online);
-            if (c) publish(code, c);
-          } catch (e) {
-            if (!(e instanceof Fault) && !turns.has(code))
-              arm(code, deadline, 2000);
-          }
-        },
-        Math.max(retry, deadline - Date.now()),
-      ),
+  const reconnects = new Map<string, NodeJS.Timeout>();
+  type Deadline = { at: number; timer: NodeJS.Timeout };
+  const deadlines = {
+    tick: new Map<string, Deadline>(),
+    expire: new Map<string, Deadline>(),
+  };
+  // Only one timer of each kind per room. A presence event must not reset it.
+  function arm(
+    code: string,
+    action: keyof typeof deadlines,
+    at: number | null,
+    retry = 0,
+  ) {
+    const queue = deadlines[action];
+    const old = queue.get(code);
+    if (old?.at === at) return;
+    clearTimeout(old?.timer);
+    queue.delete(code);
+    if (stopped || at === null) return;
+    const timer = setTimeout(
+      async () => {
+        queue.delete(code);
+        if (Date.now() < at) return arm(code, action, at);
+        try {
+          const c = await change(code, "", action, at, online);
+          if (c) publish(code, c);
+        } catch (e) {
+          if (!(e instanceof Fault) && !queue.has(code))
+            arm(code, action, at, action === "tick" ? 2000 : 5000);
+        }
+      },
+      Math.max(retry, at - Date.now()),
     );
+    queue.set(code, { at, timer });
   }
   const versions = new Map<string, number>();
   const games = new Map<string, string>();
@@ -54,18 +65,18 @@ export function realtime(http: Http, origin: string) {
   }
   let stopped = false;
   function schedule(code: string, ms: number) {
-    clearTimeout(timers.get(code));
+    clearTimeout(reconnects.get(code));
     if (stopped) return;
-    timers.set(
+    reconnects.set(
       code,
       setTimeout(() => {
-        timers.delete(code);
+        reconnects.delete(code);
         void reconcile(code);
       }, ms),
     );
   }
   function publish(code: string, c: Change) {
-    for (const id of c.rewarded ?? [])
+    for (const id of c.turn?.rewarded ?? [])
       io.to("user:" + id).emit("account:updated");
     const channel = "lobby:" + code;
     if (c.publicChanged) io.emit("lobbies:updated");
@@ -75,10 +86,11 @@ export function realtime(http: Http, origin: string) {
     }
     const r = c.room;
     if (!r) {
-      arm(code, null);
+      arm(code, "tick", null);
+      arm(code, "expire", null);
       io.in(channel).socketsLeave(channel);
-      clearTimeout(timers.get(code));
-      timers.delete(code);
+      clearTimeout(reconnects.get(code));
+      reconnects.delete(code);
       versions.delete(code);
       games.delete(code);
       return;
@@ -86,14 +98,20 @@ export function realtime(http: Http, origin: string) {
     if ((versions.get(code) ?? 0) > r.revision) return;
     versions.set(code, r.revision);
     rememberGame(r);
-    arm(code, r.deadline);
+    arm(code, "expire", c.idleAt ?? Date.now() + idleLimit);
+    arm(code, "tick", r.deadline);
     const allowed = new Set(r.players.map((p) => p.id));
     for (const sid of io.sockets.adapter.rooms.get(channel) ?? []) {
       const socket = io.sockets.sockets.get(sid);
       if (socket && !allowed.has(socket.data.uid)) socket.leave(channel);
     }
     for (const p of r.players) io.in("user:" + p.id).socketsJoin(channel);
-    io.to(channel).emit("lobby:updated", r);
+    if (c.turn) {
+      const serverTime = Date.now();
+      for (const [id, play] of c.turn.views) {
+        io.to("user:" + id).emit("lobby:updated", r, { play, serverTime });
+      }
+    } else io.to(channel).emit("lobby:updated", r);
     if (
       r.players.some(
         (p) =>
@@ -228,16 +246,19 @@ export function realtime(http: Http, origin: string) {
       });
       const rooms = await db.lobby.findMany({
         where: { status: { in: ["WAITING", "PLAYING"] } },
-        select: { code: true },
+        select: { code: true, lastActivityAt: true },
       });
-      for (const { code } of rooms) await reconcile(code);
+      for (const { code, lastActivityAt } of rooms) {
+        arm(code, "expire", lastActivityAt.getTime() + idleLimit);
+        await reconcile(code);
+      }
       const active = await db.game.findMany({
         where: { status: "PLAYING", deadline: { not: null } },
         select: { deadline: true, lobby: { select: { code: true } } },
       });
       for (const game of active)
-        if (!turns.has(game.lobby.code))
-          arm(game.lobby.code, game.deadline!.getTime());
+        if (!deadlines.tick.has(game.lobby.code))
+          arm(game.lobby.code, "tick", game.deadline!.getTime());
       await db.session.deleteMany({
         where: { expiresAt: { lte: new Date() } },
       });
@@ -245,18 +266,12 @@ export function realtime(http: Http, origin: string) {
       if (!stopped) setTimeout(() => void recover(), 5000).unref();
     }
   }
-  const idleCheck = setInterval(
-    () =>
-      void expireIdle().catch(() => console.error("Idle room cleanup failed")),
-    60000,
-  );
-  const cleanup = setInterval(
-    () =>
-      void db.session
-        .deleteMany({ where: { expiresAt: { lte: new Date() } } })
-        .catch(() => {}),
-    3600000,
-  );
+  const cleanup = setInterval(() => {
+    if (!io.engine.clientsCount) return;
+    void db.session
+      .deleteMany({ where: { expiresAt: { lte: new Date() } } })
+      .catch(() => {});
+  }, 3600000);
   return {
     online,
     publish,
@@ -266,10 +281,10 @@ export function realtime(http: Http, origin: string) {
     account: (id: string) => io.to("user:" + id).emit("account:updated"),
     close: async () => {
       stopped = true;
-      clearInterval(idleCheck);
+      for (const queue of Object.values(deadlines))
+        for (const { timer } of queue.values()) clearTimeout(timer);
       clearInterval(cleanup);
-      for (const t of timers.values()) clearTimeout(t);
-      for (const t of turns.values()) clearTimeout(t);
+      for (const t of reconnects.values()) clearTimeout(t);
       await io.close();
     },
   };
