@@ -17,6 +17,7 @@
     "@next/env": "16.5.3",
     "@prisma/client": "6.19.x",
     "cookie": "^1.0.2",
+    "jose": "^6.3.1",
     "lucide-react": "^0.562.0",
     "nanoid": "^5.1.5",
     "next": "^16.5.3",

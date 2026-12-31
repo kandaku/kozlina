@@ -2,7 +2,13 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { profile, roomCode, ApiError } from "../shared";
 import { rules, variantName } from "../game/rules";
-import { cookie, guest, session, unauthorized } from "./auth";
+import {
+  cookie,
+  authenticate,
+  nicknameKey,
+  session,
+  unauthorized,
+} from "./auth";
 import { db, Fault } from "./db";
 import { change, commands, create, current, list, read } from "./lobby";
 import type { Hub } from "./realtime";
@@ -60,12 +66,15 @@ async function route(req: Request, hub: Hub, origin: string) {
     limit("write:" + ip, 180);
   }
   const s = await session(req.headers.get("cookie") ?? undefined);
-  if (key === "POST auth/guest") {
-    if (s) return json(s.user);
-    limit("guest:" + ip, 20);
-    const { nickname } = profile.parse(await body(req));
-    const result = await guest(nickname);
-    return json(result.user, 201, result.header);
+  if (key === "POST auth/register" || key === "POST auth/login") {
+    if (s) throw new Fault(409, "Сначала выйдите из текущего аккаунта.");
+    limit("auth:" + ip, 20);
+    const { nickname, password } = profile
+      .extend({ password: z.string() })
+      .parse(await body(req));
+    const register = path === "auth/register";
+    const result = await authenticate(nickname, password, register);
+    return json(result.user, register ? 201 : 200, result.header);
   }
   if (!s) unauthorized();
   const id = s.userId;
@@ -104,14 +113,17 @@ async function route(req: Request, hub: Hub, origin: string) {
   if (key === "GET auth/me") return json(s.user);
   if (key === "POST auth/logout") {
     if ((await current(id))?.status === "PLAYING")
-      throw new Fault(409, "Сначала завершите тестовую партию");
+      throw new Fault(409, "Сначала завершите партию");
     await db.session.deleteMany({ where: { id: s.id } });
     hub.end(s.id);
     return json(null, 200, cookie());
   }
   if (key === "PATCH auth/me") {
     const data = profile.parse(await body(req));
-    await db.user.update({ where: { id }, data });
+    await db.user.update({
+      where: { id },
+      data: { ...data, nicknameKey: nicknameKey(data.nickname) },
+    });
     hub.account(id);
     const l = await current(id);
     if (l) {
@@ -176,7 +188,12 @@ export function api(hub: Hub, origin: string) {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       )
-        e = new Fault(409, "Место занято или вы уже в комнате");
+        e = new Fault(
+          409,
+          new URL(req.url).pathname.startsWith("/api/auth/")
+            ? "Этот никнейм уже занят."
+            : "Место занято или вы уже в комнате",
+        );
       else
         console.error("API", error instanceof Error ? error.name : "unknown");
       return json(

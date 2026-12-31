@@ -3,7 +3,7 @@ import type { Server as Http } from "node:http";
 import type { Events, Room } from "../shared";
 import { session } from "./auth";
 import { db, Fault } from "./db";
-import { change, Change, current, read } from "./lobby";
+import { change, Change, current, read, idleLimit } from "./lobby";
 
 export function realtime(http: Http, origin: string) {
   const io = new Server<
@@ -166,8 +166,27 @@ export function realtime(http: Http, origin: string) {
     });
     expire();
   });
+  async function expireIdle() {
+    const rooms = await db.lobby.findMany({
+      where: {
+        status: { in: ["WAITING", "PLAYING"] },
+        lastActivityAt: { lte: new Date(Date.now() - idleLimit) },
+      },
+      select: { code: true },
+    });
+    for (const { code } of rooms) {
+      if (stopped) return;
+      try {
+        const c = await change(code, "", "expire", {}, online);
+        if (c) publish(code, c);
+      } catch (e) {
+        if (!(e instanceof Fault)) throw e;
+      }
+    }
+  }
   async function recover() {
     try {
+      await expireIdle();
       await db.lobbyPlayer.updateMany({
         where: { disconnectedAt: null, isBot: false },
         data: { disconnectedAt: new Date() },
@@ -191,6 +210,11 @@ export function realtime(http: Http, origin: string) {
       if (!stopped) setTimeout(() => void recover(), 5000).unref();
     }
   }
+  const idleCheck = setInterval(
+    () =>
+      void expireIdle().catch(() => console.error("Idle room cleanup failed")),
+    60000,
+  );
   const cleanup = setInterval(
     () =>
       void db.session
@@ -203,9 +227,11 @@ export function realtime(http: Http, origin: string) {
     publish,
     end,
     recover,
+    expireIdle,
     account: (id: string) => io.to("user:" + id).emit("account:updated"),
     close: async () => {
       stopped = true;
+      clearInterval(idleCheck);
       clearInterval(cleanup);
       for (const t of timers.values()) clearTimeout(t);
       for (const t of turns.values()) clearTimeout(t);

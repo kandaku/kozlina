@@ -15,3 +15,5 @@ services:
         sync: false
       - key: APP_URL
         sync: false
+      - key: JWT_SECRET
+        generateValue: true

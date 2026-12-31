@@ -49,12 +49,20 @@ async function smoke() {
         p.on("pageerror", console.error);
         p.setDefaultTimeout(Number(process.env.BROWSER_TIMEOUT_MS) || 12000);
         await p.goto(url + path);
+        await click(p, "Регистрация");
         await p.getByLabel("Ваш никнейм").fill(name);
-        await click(p, "Продолжить");
+        await p.getByLabel("Пароль", { exact: true }).fill("п а!5");
+        await click(p, "Создать аккаунт");
       }
       const click = (p: Page, name: string) =>
         p.getByRole("button", { name, exact: true }).last().click();
       await login(a, "/", "Миша");
+      await a.locator(".profile-link").click();
+      await click(a, "Выйти из аккаунта");
+      await a.getByLabel("Ваш никнейм").fill("миша");
+      await a.getByLabel("Пароль", { exact: true }).fill("п а!5");
+      await a.locator(".account form .primary").click();
+      await a.locator(".profile-link").waitFor();
       if (pg && process.argv.includes("--defense")) {
         await click(a, "Создать лобби");
         await click(a, "Создать лобби");
@@ -117,11 +125,9 @@ async function smoke() {
               box.x + box.width <= arena.x + arena.width,
           );
           if (process.env.CAPTURE_MOBILE)
-            await page
-              .locator(".arena")
-              .screenshot({
-                path: page === a ? ".test-trump.png" : ".test-trump-mobile.png",
-              });
+            await page.locator(".arena").screenshot({
+              path: page === a ? ".test-trump.png" : ".test-trump-mobile.png",
+            });
         }
         await click(a, "Завершить заход");
         const cover = (card: string, target: string) =>

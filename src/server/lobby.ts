@@ -191,7 +191,8 @@ export const commands = [
   "return",
 ] as const;
 export type Command =
-  (typeof commands)[number] | "presence" | "rename" | "tick";
+  (typeof commands)[number] | "presence" | "rename" | "tick" | "expire";
+export const idleLimit = 60 * 60 * 1000;
 export type Change = {
   room: Room | null;
   removed: string[];
@@ -338,7 +339,17 @@ export async function change(
         removed: string[] = [],
         reason = "Вы вышли из лобби";
       const waiting = l.status === "WAITING";
-      if (action === "tick") {
+      if (action === "expire") {
+        // Check again under the same row lock as moves and joins.
+        if (Date.now() - l.lastActivityAt.getTime() < idleLimit) return;
+        removed = l.players.map((p) => p.userId);
+        reason = "Комната закрыта после часа без действий игроков.";
+        data.status = "CLOSED";
+        await tx.game.updateMany({
+          where: { lobbyId, status: "PLAYING" },
+          data: { status: "FINISHED", finishedAt: new Date(), deadline: null },
+        });
+      } else if (action === "tick") {
         if (
           !r.deadline ||
           r.deadline !== input ||
@@ -427,7 +438,7 @@ export async function change(
             await tx.lobbyPlayer.create({
               data: {
                 lobby: { connect: { id: lobbyId } },
-                user: { create: { nickname } },
+                user: { create: { nickname, isBot: true } },
                 seat,
                 isBot: true,
                 isReady: true,
@@ -600,6 +611,8 @@ export async function change(
           }
         }
       }
+      if (!["tick", "presence", "expire", "rename"].includes(action))
+        data.lastActivityAt = new Date();
       if (removed.length) Object.assign(data, await remove(tx, l, removed));
       if (reset || removed.length)
         await tx.lobbyPlayer.updateMany({

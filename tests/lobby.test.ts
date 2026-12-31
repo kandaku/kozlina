@@ -75,12 +75,12 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     assert.equal(response.status, status, JSON.stringify(data));
     return data;
   }
-  async function guest(nickname: string, clientIp?: string) {
+  async function registerPlayer(nickname: string, clientIp?: string) {
     const response = await call(
       "",
-      "auth/guest",
+      "auth/register",
       "POST",
-      { nickname },
+      { nickname, password: "п а!5" },
       origin,
       clientIp,
     );
@@ -123,11 +123,50 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
   await t.test("Авторизация, валидация, CSRF, истечение сессии", async () => {
     await expect(call("", "lobbies"), 401);
     await expect(
-      call("", "auth/guest", "POST", { nickname: "aa" }, "https://example.org"),
+      call(
+        "",
+        "auth/register",
+        "POST",
+        { nickname: "aa" },
+        "https://example.org",
+      ),
       403,
     );
-    await expect(call("", "auth/guest", "POST", { nickname: "a\nb" }), 400);
-    const g = await guest("  Иван   Иванов ");
+    await expect(call("", "auth/register", "POST", { nickname: "a\nb" }), 400);
+    await expect(call("", "auth/guest", "POST", { nickname: "Игрок" }), 401);
+    const credentials = { nickname: "иван иванов", password: "п а!5" };
+    await expect(
+      call("", "auth/register", "POST", {
+        ...credentials,
+        password: "😀😀😀😀",
+      }),
+      400,
+    );
+    const g = await registerPlayer("  Иван   Иванов ");
+    const jwt = g.cookie.split("=")[1];
+    const claims = JSON.parse(
+      Buffer.from(jwt.split(".")[1], "base64url").toString(),
+    );
+    assert.equal(claims.sub, g.id);
+    assert.equal(claims.exp - claims.iat, 30 * 86400);
+    assert.equal(jwt.split(".").length, 3);
+    await expect(call(g.cookie + "x", "auth/me"), 401);
+    await expect(call("", "auth/register", "POST", credentials), 409);
+    await expect(
+      call("", "auth/login", "POST", { ...credentials, password: "wrong" }),
+      401,
+    );
+    const login = await call("", "auth/login", "POST", credentials);
+    assert.equal(login.status, 200);
+    assert.deepEqual(await login.json(), { id: g.id, nickname: "Иван Иванов" });
+    const second = login.headers.get("set-cookie")!.split(";")[0];
+    assert.notEqual(g.cookie, second);
+    await expect(call(second, "auth/logout", "POST"));
+    await expect(call(second, "auth/me"), 401);
+    const blank = { nickname: "Пробелы", password: "     " };
+    await expect(call("", "auth/register", "POST", blank), 201);
+    await expect(call("", "auth/login", "POST", blank));
+    await expect(g.request("auth/me", "PATCH", { nickname: "пробелы" }), 409);
     assert.equal(
       (await expect<User>(g.request("auth/me"))).nickname,
       "Иван Иванов",
@@ -144,12 +183,68 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     await expect(g.request("auth/me"), 401);
     g.socket.disconnect();
   });
-  const a = await guest("Анна"),
-    b = await guest("Борис"),
-    c = await guest("Вера"),
-    d = await guest("Глеб"),
-    other = await guest("Даша");
+  const a = await registerPlayer("Анна"),
+    b = await registerPlayer("Борис"),
+    c = await registerPlayer("Вера"),
+    d = await registerPlayer("Глеб"),
+    other = await registerPlayer("Даша");
   const all = [a, b, c, d];
+  await t.test(
+    "Закрытие пустующего лобби и партии с ботом через час",
+    async () => {
+      const host = await registerPlayer("Стол", "192.0.2.55");
+      try {
+        const stale = new Date(Date.now() - 3601000);
+        for (const playing of [false, true]) {
+          const { code } = await host.create({
+            ...options(),
+            rulesetId: "kozel",
+            settings: { rules: shaha, turnTimeLimit: 60 },
+          });
+          const room = await expect(host.cmd(code, "bot", { seat: 1 }));
+          const bot = room.players.find((p) => p.isBot)!;
+          await db.lobby.update({
+            where: { code },
+            data: { lastActivityAt: stale },
+          });
+          await expect(host.cmd(code, "ready", { isReady: true }));
+          await hub.expireIdle();
+          await expect(host.request("lobbies/" + code));
+          const gameId = playing
+            ? (await expect(host.cmd(code, "start"))).gameId
+            : null;
+          await db.lobby.update({
+            where: { code },
+            data: { lastActivityAt: stale },
+          });
+          let removed = "";
+          host.socket.once("lobby:removed", (closed: string) => {
+            removed = closed;
+          });
+          await hub.expireIdle();
+          await until(async () => removed === code);
+          assert.equal(await expect(host.request("lobbies/current")), null);
+          assert.equal(
+            await db.user.findUnique({ where: { id: bot.id } }),
+            null,
+          );
+          assert.equal(
+            (await db.lobby.findUniqueOrThrow({ where: { code } })).status,
+            "CLOSED",
+          );
+          if (gameId) {
+            const game = await db.game.findUniqueOrThrow({
+              where: { id: gameId },
+            });
+            assert.equal(game.status, "FINISHED");
+            assert.equal(game.deadline, null);
+          }
+        }
+      } finally {
+        host.socket.disconnect();
+      }
+    },
+  );
   for (const mode of formats)
     await t.test(
       mode + " · вместимость, запуск, история и реванш",
@@ -349,8 +444,14 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     await t.test(
       "Поэтапная защита через API · " + (bot ? "бот" : "игрок"),
       async (scenario) => {
-        const d = await guest("Ходящий", "192.0.2.1");
-        const b = await guest("Защитник", "192.0.2.2");
+        const d = await registerPlayer(
+          bot ? "Ходящий бот" : "Ходящий",
+          "192.0.2.1",
+        );
+        const b = await registerPlayer(
+          bot ? "Защитник бот" : "Защитник",
+          "192.0.2.2",
+        );
         scenario.after(() => {
           d.socket.disconnect();
           b.socket.disconnect();

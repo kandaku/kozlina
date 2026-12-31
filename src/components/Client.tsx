@@ -73,6 +73,7 @@ export default function Client() {
   const [, section, raw] = path.split("/");
   const code = raw?.toUpperCase();
   const [user, setUser] = useState<User | null>();
+  const [register, setRegister] = useState(false);
   const [room, setRoom] = useState<Room | null>(null);
   const [rows, setRows] = useState<Listing[]>([]);
   const [busy, lock] = useState(false);
@@ -95,6 +96,7 @@ export default function Client() {
     );
   }, []);
   const reset = useCallback(() => {
+    setRegister(false);
     setUser(null);
     setRoom(null);
     open(null);
@@ -269,12 +271,18 @@ export default function Client() {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        const nickname = String(new FormData(e.currentTarget).get("nickname"));
+        const fields = new FormData(e.currentTarget);
+        const nickname = String(fields.get("nickname"));
+        const password = String(fields.get("password") ?? "");
+        if (!user && Array.from(password).length < 5) {
+          tell("Пароль должен содержать минимум 5 символов.");
+          return;
+        }
         void run(async () => {
           const u = await request<User>(
-            user ? "auth/me" : "auth/guest",
+            user ? "auth/me" : register ? "auth/register" : "auth/login",
             user ? "PATCH" : "POST",
-            { nickname },
+            user ? { nickname } : { nickname, password },
           );
           setUser(u);
           open(null);
@@ -285,7 +293,8 @@ export default function Client() {
         Ваш никнейм
         <input
           name="nickname"
-          autoComplete="nickname"
+          autoComplete={user ? "nickname" : "username"}
+          autoCapitalize="none"
           placeholder="От 2 до 20 символов"
           required
           minLength={2}
@@ -293,7 +302,24 @@ export default function Client() {
           defaultValue={user?.nickname}
         />
       </label>
-      <button className="primary">{user ? "Сохранить" : "Продолжить"}</button>
+      {!user && (
+        <label>
+          Пароль
+          <input
+            type="password"
+            autoComplete={register ? "new-password" : "current-password"}
+            name="password"
+            required
+            minLength={5}
+            placeholder={
+              register ? "Любые 5 символов или больше" : "Введите пароль"
+            }
+          />
+        </label>
+      )}
+      <button className="primary">
+        {user ? "Сохранить" : register ? "Создать аккаунт" : "Войти"}
+      </button>
     </form>
   );
   const r = room?.code === code ? room : null;
@@ -322,12 +348,38 @@ export default function Client() {
         {user === undefined ? (
           <div className="empty">Загрузка…</div>
         ) : !user ? (
-          <section className="welcome">
+          <section className="welcome account">
             <Cards />
             <small>КАРТОЧНЫЙ КЛУБ</small>
             <h1>{code ? "Приглашение " + code : "Козёл"}</h1>
+            <div className="auth-modes">
+              <button
+                type="button"
+                aria-pressed={!register}
+                onClick={() => {
+                  setRegister(false);
+                  tell("");
+                }}
+              >
+                Вход
+              </button>
+              <button
+                type="button"
+                aria-pressed={register}
+                onClick={() => {
+                  setRegister(true);
+                  tell("");
+                }}
+              >
+                Регистрация
+              </button>
+            </div>
             {profile}
-            <small>Вход без регистрации · От 2 до 4 игроков</small>
+            <small>
+              {register
+                ? "Никнейм уникален без учёта регистра"
+                : "Вход сохраняется на 30 дней"}
+            </small>
           </section>
         ) : (
           <>
@@ -381,6 +433,7 @@ export default function Client() {
                     {r.players.length}/{modes[r.gameMode].playerCount} ·{" "}
                     {privacy[r.visibility]} · Переподключение{" "}
                     {r.settings.reconnectTimeout} с
+                    {!playing && " · Закрытие через час без действий игроков"}
                     {r.rulesetId === "kozel" &&
                       (r.settings.turnTimeLimit
                         ? " · Ход " + r.settings.turnTimeLimit + " с"
