@@ -57,6 +57,24 @@ async function smoke() {
       const click = (p: Page, name: string) =>
         p.getByRole("button", { name, exact: true }).last().click();
       await login(a, "/", "Миша");
+      await a.locator(".join button").waitFor();
+      for (const width of [320, 375, 768, 1280]) {
+        await a.setViewportSize({ width, height: 800 });
+        assert(
+          await a.locator(".join button").evaluate((button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button.firstChild!);
+            const brand = document.querySelector("header .brand")!;
+            return (
+              range.getClientRects().length === 1 &&
+              button.scrollWidth <= button.clientWidth &&
+              parseFloat(getComputedStyle(brand).paddingLeft) > 0 &&
+              document.documentElement.scrollWidth <= innerWidth
+            );
+          }),
+        );
+      }
+      await a.setViewportSize({ width: 1280, height: 720 });
       await a.locator(".profile-link").click();
       const upload = async (page: Page) => {
         await page.locator('input[type="file"]').setInputFiles({

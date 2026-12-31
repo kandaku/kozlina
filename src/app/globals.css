@@ -97,7 +97,7 @@ button.brand,
 button.brand {
   color: var(--gold);
   font: bold 29px Georgia;
-  padding: 0;
+  padding: 7px 12px;
 }
 button.primary {
   color: #20241c;
@@ -292,6 +292,19 @@ small {
 }
 .join input {
   font-size: 17px;
+  flex: 1;
+}
+.join button {
+  flex: none;
+  white-space: nowrap;
+}
+@media (max-width: 345px) {
+  form.join {
+    flex-direction: column;
+  }
+  .join button {
+    width: 100%;
+  }
 }
 .filters {
   margin: 15px 0;
@@ -532,6 +545,11 @@ main {
   }
   header .row {
     height: 64px;
+  }
+  header button.brand {
+    padding: 6px 8px;
+    gap: 6px;
+    font-size: 23px;
   }
   .hero {
     padding: 24px 18px;
