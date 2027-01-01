@@ -9,7 +9,13 @@ import {
   knownPlays,
 } from "../src/game/kozel/engine";
 import { Card, deck, rules, shaha, suit } from "../src/game/kozel/rules";
-import { covers, canPlace, orderReply } from "../src/game/kozel/shaha";
+import {
+  revealedTrump,
+  fourTrumps,
+  covers,
+  canPlace,
+  orderReply,
+} from "../src/game/kozel/shaha";
 import { decide } from "../src/game/kozel/bot";
 import { config } from "../src/game/core";
 
@@ -100,7 +106,7 @@ test("Шаха — 4+4, открытая карта среди 28 и 120 очк�
   const s = start();
   assert.equal(s.stock.length, 28);
   assert(s.stock.includes(s.shown!));
-  assert.equal(s.trump, suit(s.shown!));
+  assert.equal(s.trump, s.shown === "6♠" ? null : suit(s.shown!));
   assert.deepEqual(
     s.hands.map((h) => h.length),
     [4, 4],
@@ -115,6 +121,27 @@ test("Шаха — 4+4, открытая карта среди 28 и 120 очк�
       settings: { rules: shaha },
     }).success,
   );
+});
+test("Открытая шаха отменяет козырную масть, остальные пики дают козырь", () => {
+  const trump = revealedTrump("6♠");
+  assert.equal(trump, null);
+  for (const card of deck(36))
+    if (card !== "6♠") assert.equal(revealedTrump(card), suit(card));
+  assert(!fourTrumps(["6♠", "7♠", "8♠", "9♠"], trump));
+  const s = start();
+  s.shown = "6♠";
+  s.trump = trump;
+  s.hands = [
+    ["Д♦", "7♥"],
+    ["Т♠", "6♠"],
+  ];
+  attack(s, ["Д♦"]);
+  assert.throws(
+    () => apply(s, shaha, "1", { type: "cover", target: "Д♦", card: "Т♠" }),
+    InvalidMove,
+  );
+  apply(s, shaha, "1", { type: "cover", target: "Д♦", card: "6♠" });
+  assert.equal(s.last?.winner, 1);
 });
 test("Три бубны и шаха против четырёх карт, добор с победителя", () => {
   const s = start();

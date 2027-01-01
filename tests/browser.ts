@@ -207,7 +207,7 @@ async function smoke() {
           state.trump = "♠";
           state.shown = "7♠";
           state.hands = [
-            ["Д♦", "К♦", "Д♥", "8♥"],
+            ["Д♦", "К♦", "Д♥", "6♠"],
             ["К♠", "Т♠", "В♦", "Д♣"],
           ];
           state.stock = deck(36).filter((c) => !state.hands.flat().includes(c));
@@ -225,6 +225,22 @@ async function smoke() {
           assert.equal(await b.locator(".playingcard:enabled").count(), 0);
         };
         await a.locator('[data-card="Д♦"]:enabled').waitFor();
+        const wild = a.locator('[data-card="6♠"]');
+        assert.equal(await wild.getAttribute("data-trump"), "false");
+        assert.equal(
+          await wild.evaluate((el) => getComputedStyle(el, "::after").content),
+          "none",
+        );
+        assert.equal(
+          await wild
+            .locator(".face")
+            .evaluate((el) => getComputedStyle(el).backgroundColor),
+          "rgb(237, 227, 255)",
+        );
+        assert.equal(
+          await b.locator('[data-card="К♠"]').getAttribute("data-trump"),
+          "true",
+        );
         for (const page of [a, b]) {
           await page.locator('.scoreboard [data-place="1"] img').waitFor();
           await page.locator('.table-head [data-place="0"] img').waitFor();

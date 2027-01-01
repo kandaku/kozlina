@@ -3,6 +3,7 @@ import {
   beatsInOrder,
   canPlace,
   fourTrumps,
+  revealedTrump,
   sameSuit,
   type Defense,
 } from "./shaha";
@@ -134,7 +135,7 @@ function deal(s: State, r: Rules) {
   if (r.shaha) {
     if (n !== 2) throw new InvalidMove("Шаха доступна только в дуэли");
     s.shown = cards[randomInt(cards.length)];
-    s.trump = suit(s.shown);
+    s.trump = revealedTrump(s.shown);
   }
   s.points = s.score.map(() => 0);
   s.tricks = s.score.map(() => 0);

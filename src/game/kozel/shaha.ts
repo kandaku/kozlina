@@ -1,5 +1,8 @@
 import { Card, Rules, Suit, rank, suit, ranks } from "./rules";
 export const wild: Card = "6♠";
+export function revealedTrump(card: Card) {
+  return card === wild ? null : suit(card);
+}
 export function fourTrumps(hand: Card[], trump: Suit | null) {
   return (
     hand.length === 4 && hand.every((c) => c === wild || suit(c) === trump)

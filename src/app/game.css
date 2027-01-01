@@ -671,6 +671,18 @@ body:has(.dragghost) {
   inset: auto 1% 1% auto;
   transform: rotate(180deg);
 }
+.match[data-shaha="true"] .face[data-wild] {
+  background-color: #ede3ff;
+  background-blend-mode: multiply;
+  box-shadow:
+    0 0 0 3px #be93ff,
+    0 0 14px #b175ff88,
+    0 6px 9px #0004;
+}
+.match[data-shaha="true"] .face[data-wild] b {
+  background: #ede3ff;
+  color: #602599;
+}
 .illustrated[data-ten] b {
   font-size: 14cqw;
   letter-spacing: -0.09em;

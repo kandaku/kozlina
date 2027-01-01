@@ -22,6 +22,7 @@ function Face({ c }: { c: Card }) {
   return (
     <span
       className="face illustrated"
+      data-wild={c === wild || undefined}
       data-ten={rank(c) === "10" ? "" : undefined}
       role="img"
       aria-label={c}
@@ -197,7 +198,7 @@ function BundleHand({
                 : { type: "play", card: c },
             );
         }}
-        trump={(c) => comparable(r, c, g.trump).group === "trump"}
+        trump={(c) => c !== wild && suit(c) === g.trump}
       />
       {!busy && mine && (
         <div className="bundle-controls">
@@ -385,6 +386,7 @@ export default function Match({
     <section
       ref={match}
       className="match"
+      data-shaha={!!r.shaha}
       data-step={g.step}
       data-motion={animating ? g.motion?.kind : undefined}
     >
@@ -402,7 +404,11 @@ export default function Match({
           {g.double && !done ? (r.shaha ? "· за 4" : "×2") : ""}
         </b>
         <span>
-          Козырь · {g.phase === "choose" ? "выбор" : (g.trump ?? "—")}{" "}
+          {r.shaha && !g.trump ? (
+            "Без козырей"
+          ) : (
+            <>Козырь · {g.phase === "choose" ? "выбор" : (g.trump ?? "—")}</>
+          )}{" "}
           {g.shown && "(" + g.shown + ")"}
         </span>
         <span>Колода · {g.stock}</span>
