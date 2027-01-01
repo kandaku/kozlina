@@ -129,6 +129,33 @@ async function smoke() {
         await click(a, "Я готов");
         await click(a, "Начать игру");
         await b.waitForURL("**/game/*");
+        await a.locator(".match").waitFor();
+        await a.locator(".chat-side").waitFor();
+        for (const width of [1920, 1440, 1366, 1024, 1280]) {
+          await a.setViewportSize({
+            width,
+            height: width === 1920 ? 910 : 720,
+          });
+          const fits = await a.evaluate(() => {
+            const center = document.documentElement.clientWidth / 2;
+            return (
+              [".match", "header .row", ".roomTitle"].every((selector) => {
+                const box = document
+                  .querySelector(selector)!
+                  .getBoundingClientRect();
+                return Math.abs(box.left + box.width / 2 - center) < 1;
+              }) &&
+              document.querySelector(".chat-side")!.getBoundingClientRect()
+                .right <
+                document.querySelector(".match")!.getBoundingClientRect()
+                  .left &&
+              document.documentElement.scrollWidth <= innerWidth
+            );
+          });
+          assert(fits, "Centered table and separate chat at " + width);
+          if (width === 1920 && process.env.CAPTURE_MOBILE)
+            await a.screenshot({ path: ".test-chat-wide.png" });
+        }
         await a.locator(".chat-side input").fill("Привет, Катя!");
         await a.locator(".chat-side input").press("Enter");
         await b

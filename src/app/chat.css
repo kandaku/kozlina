@@ -1,16 +1,17 @@
-body:has(.chat-side) main {
-  max-width: 1216px;
-  padding-left: clamp(310px, 28vw, 358px);
+body:has(.chat-side) {
+  --chat-inset: clamp(12px, 1.5vw, 32px);
+  --chat-width: clamp(232px, 50vw - 460px, 314px);
 }
-body:has(.chat-side) header .row {
-  max-width: 1216px;
+body:has(.chat-side) main {
+  /* Keep the same clearance on both sides of the centered table. */
+  max-width: min(880px, 100% - 2 * (var(--chat-width) + var(--chat-inset)));
 }
 .chat-side {
   position: fixed;
-  left: max(20px, calc(50% - 586px));
-  top: clamp(64px, 14vh, 108px);
+  left: var(--chat-inset);
+  top: clamp(80px, 14vh, 108px);
   bottom: 24px;
-  width: clamp(268px, calc(28vw - 42px), 314px);
+  width: var(--chat-width);
 }
 .match-chat {
   display: flex;
