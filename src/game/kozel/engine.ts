@@ -40,7 +40,7 @@ export const move = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("next") }),
 ]);
 export type Move = z.infer<typeof move>;
-type Play = { seat: number; card: Card };
+type Play = { seat: number; card: Card; faceDown?: boolean };
 type Result = {
   points: number[];
   tricks: number[];
@@ -49,6 +49,9 @@ type Result = {
   draw: boolean;
 };
 type State = {
+  // In team play trick is the current target. pile keeps every completed bundle.
+  pile?: Play[];
+  maskedSides?: number[][];
   defense?: Defense;
   discarding?: boolean;
   intercepted?: boolean;
@@ -83,6 +86,8 @@ function next(s: State, seat: number, r: Rules) {
   return (seat + (r.clockwise ? -1 : 1) + n) % n;
 }
 function deal(s: State, r: Rules) {
+  delete s.pile;
+  delete s.maskedSides;
   delete s.defense;
   delete s.discarding;
   s.intercepted = false;
@@ -133,7 +138,8 @@ function deal(s: State, r: Rules) {
   }
   s.stock = cards;
   if (r.shaha) {
-    if (n !== 2) throw new InvalidMove("Шаха доступна только в дуэли");
+    if (n !== 2 && !(n === 4 && s.sides.every((side, i) => side === i % 2)))
+      throw new InvalidMove("Шаха доступна в 1×1 и 2×2");
     s.shown = cards[randomInt(cards.length)];
     s.trump = revealedTrump(s.shown);
   }
@@ -257,6 +263,7 @@ export function canIntercept(s: State, r: Rules, seat: number) {
     !!r.shaha &&
     s.phase === "play" &&
     !s.intercepted &&
+    !s.pile &&
     !building(s) &&
     !s.defense &&
     fourTrumps(s.hands[seat], s.trump) &&
@@ -290,16 +297,42 @@ function reply(
     );
   delete s.defense;
   s.hands[seat] = hand.filter((c) => !cards.includes(c));
-  s.trick.push(...cards.map((card) => ({ card, seat })));
+  const blind = !takes && !!r.shaha.blindDiscard;
+  const response = cards.map((card) =>
+    blind ? { card, seat, faceDown: true } : { card, seat },
+  );
+  const winning = takes ? response : s.trick;
+  const pile = s.pile ?? [...s.trick];
+  pile.push(...response);
   (s.played ??= []).push(...cards);
   s.step++;
-  s.turn = 1 - seat;
-
-  if (!takes && r.shaha.blindDiscard) {
+  if (blind) {
     s.hidden ??= s.ids.map(() => []);
-    s.hidden[1 - seat].push(...cards);
+    s.hidden.forEach((hidden, i) => {
+      if (i !== seat) hidden.push(...cards);
+    });
   }
-  return resolveTrick(s, r, takes ? seat : 1 - seat);
+  if (pile.length < cards.length * s.ids.length) {
+    s.pile = pile;
+    s.trick = winning;
+    s.turn = next(s, seat, r);
+    return s;
+  }
+  delete s.pile;
+  s.trick = pile;
+  const winner = winning[0].seat;
+  if (s.ids.length === 4 && pile.some((p) => p.faceDown)) {
+    s.maskedSides ??= s.ids.map(() => []);
+    s.maskedSides.forEach((masked, i) => {
+      const side = s.sides[winner];
+      if (
+        !masked.includes(side) &&
+        pile.some((p) => p.faceDown && p.seat !== i)
+      )
+        masked.push(side);
+    });
+  }
+  return resolveTrick(s, r, winner);
 }
 export function apply(s: State, r: Rules, id: string, action: Move) {
   const seat = s.ids.indexOf(id);
@@ -350,7 +383,7 @@ export function apply(s: State, r: Rules, id: string, action: Move) {
       } else {
         if (s.intercepted && s.trick.length !== 4)
           throw new InvalidMove("Для перехвата нужны все четыре козыря");
-        s.turn = 1 - seat;
+        s.turn = next(s, seat, r);
       }
     }
     s.step++;
@@ -498,28 +531,41 @@ export function view(s: State, r: Rules, id: string) {
     double,
   } = s;
   const hidden = s.hidden?.[seat] ?? [];
-  const blind = !!r.shaha?.blindDiscard && last?.plays[0].seat === last?.winner;
-  const conceal = blind && last?.winner === seat;
+  // Old duel snapshots do not have per-card discard markers.
+  const blind =
+    s.ids.length === 2 &&
+    !!r.shaha?.blindDiscard &&
+    last?.plays[0].seat === last?.winner;
+  const faceDown = (p: Play) =>
+    !!p.faceDown || (blind && p.seat !== last?.winner);
+  const conceal = last?.plays.some((p) => faceDown(p) && p.seat !== seat);
+  const masked =
+    s.maskedSides?.[seat] ??
+    (s.ids.length === 2 && hidden.length ? [seat] : []);
   return {
     phase,
     turn,
     trick,
+    previous:
+      s.pile
+        ?.filter((p) => p.seat !== trick[0]?.seat)
+        .map((p) => ({ seat: p.seat, card: p.faceDown ? null : p.card })) ?? [],
     defense: s.defense ?? {},
     building: !!r.shaha && building(s),
     discarding: !!s.discarding,
     last: last && {
       winner: last.winner,
       points: conceal ? null : last.points,
-      plays: last.plays.map(({ seat: owner, card }) => ({
-        seat: owner,
-        card: conceal && owner !== seat ? null : card,
-        faceDown: blind && owner !== last.winner,
+      plays: last.plays.map((p) => ({
+        seat: p.seat,
+        card: faceDown(p) && p.seat !== seat ? null : p.card,
+        faceDown: faceDown(p),
       })),
     },
     trump,
     shown,
     points: points.map((value, i) =>
-      phase === "play" && hidden.length && i === seat ? null : value,
+      phase === "play" && masked.includes(i) ? null : value,
     ),
     tricks,
     score,

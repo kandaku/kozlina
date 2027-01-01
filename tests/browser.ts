@@ -386,6 +386,42 @@ async function smoke() {
             .waitFor();
           assert.equal(await page.locator(".match .bulbs i").count(), 24);
         }
+        await click(a, "Прервать партию");
+        await click(a, "Подтвердить");
+        await click(a, "Настройки игры");
+        await a.getByRole("dialog").getByText("2×2", { exact: true }).click();
+        await a.getByText("2×2 с шахой", { exact: false }).waitFor();
+        await a.getByLabel("Таймер хода").selectOption("5");
+        await click(a, "Сохранить");
+        await click(a, "Добавить бота");
+        await a.getByText("Бот Лис", { exact: false }).first().waitFor();
+        await click(a, "Добавить бота");
+        await a.getByText("Бот Филин", { exact: false }).first().waitFor();
+        await click(b, "Я готов");
+        await click(a, "Я готов");
+        await click(a, "Начать игру");
+        for (const page of [a, b]) {
+          await page
+            .locator('.match[data-shaha="true"] .roundline')
+            .getByText("Колода · 20")
+            .waitFor();
+          assert.equal(await page.locator(".hand .playingcard").count(), 4);
+          assert.equal(await page.locator(".match .player-panel").count(), 4);
+        }
+        await b.locator(".team-lead").waitFor({ timeout: 20000 });
+        if (process.env.CAPTURE_MOBILE)
+          await b.screenshot({ path: ".test-team.png", fullPage: true });
+        await b.locator('[data-motion="collect"]').waitFor({ timeout: 40000 });
+        const collected = await b.locator(".team-collect .face").count();
+        assert([4, 8, 12, 16].includes(collected));
+        for (const page of [a, b]) {
+          await page
+            .locator(".roundline")
+            .getByText("Колода · " + (20 - collected), { exact: true })
+            .waitFor();
+          assert.equal(await page.locator(".hand .playingcard").count(), 4);
+        }
+        console.log("2×2 с шахой, два бота, ответы по таймеру и добор: OK");
         console.log(
           "Пары, переподключение, отмена и сбор взятки в двух профилях: OK",
         );

@@ -117,7 +117,7 @@ test("Шаха — 4+4, открытая карта среди 28 и 120 очк�
     !config.safeParse({
       rulesetId: "kozel",
       rulesetVersion: 1,
-      gameMode: "TEAM_2V2",
+      gameMode: "FREE_FOR_ALL_4",
       settings: { rules: shaha },
     }).success,
   );
@@ -466,5 +466,129 @@ test("Дуэли ботов со всеми сочетаниями правил,
       assert.equal(new Set(all).size, 36);
     }
     assert.equal(s.points[0] + s.points[1], 120);
+  }
+});
+
+function teamStart(r = shaha) {
+  const state = initial(
+    [0, 1, 2, 3].map((seat) => ({
+      seat,
+      id: String(seat),
+      team: 1 + (seat % 2),
+      nickname: "Игрок " + seat,
+    })),
+    r,
+  );
+  state.turn = 0;
+  return state;
+}
+test("2×2: четыре руки, три ответа, перебитая связка с козырем и закрытый сброс", () => {
+  const s = teamStart();
+  assert.deepEqual(
+    s.hands.map((h) => h.length),
+    [4, 4, 4, 4],
+  );
+  assert.equal(s.stock.length, 20);
+  assert(s.stock.includes(s.shown!));
+  s.trump = "♣";
+  s.shown = "9♣";
+  s.hands = [
+    ["7♦", "К♦", "7♥", "8♥"],
+    ["Т♠", "10♠", "9♥", "В♥"],
+    ["10♦", "Т♣", "К♥", "Д♥"],
+    ["8♦", "7♣", "7♠", "8♠"],
+  ];
+  s.stock = deck(36).filter((c) => !s.hands.flat().includes(c));
+  const stock = [...s.stock];
+  attack(s, ["7♦", "К♦"]);
+  assert.equal(s.turn, 3);
+  const cover = (id: string, target: Card, card: Card) =>
+    apply(s, shaha, id, { type: "cover", target, card });
+  cover("3", "7♦", "8♦");
+  cover("3", "К♦", "7♣");
+  assert.equal(s.turn, 2);
+  assert.deepEqual(
+    s.trick.map((p) => p.card),
+    ["8♦", "7♣"],
+  );
+  assert.throws(() => cover("2", "К♦", "10♦"), InvalidMove);
+  cover("2", "7♣", "Т♣");
+  cover("2", "8♦", "10♦");
+  assert.equal(s.turn, 1);
+  assert.equal(s.stock.length, 20);
+  assert(!s.last?.plays.length);
+  apply(s, shaha, "1", {
+    type: "bundle",
+    cards: ["Т♠", "10♠"],
+    response: "discard",
+  });
+  assert.equal(s.last?.winner, 2);
+  assert.equal(s.turn, 2);
+  assert.deepEqual(s.tricks, [1, 0]);
+  assert.deepEqual(s.points, [46, 0]);
+  assert.equal(s.stock.length, 12);
+  for (const [index, seat] of [2, 1, 0, 3].entries()) {
+    assert.deepEqual(s.hands[seat].slice(-2), [stock[index], stock[index + 4]]);
+    const v = view(s, shaha, String(seat));
+    assert.equal(v.last?.plays.length, 8);
+    if (seat !== 1) {
+      assert.equal(v.points[0], null);
+      assert.deepEqual(
+        v.last?.plays.slice(-2).map((p) => p.card),
+        [null, null],
+      );
+      assert(!knownPlays(s, String(seat)).includes("Т♠"));
+    }
+  }
+});
+test("2×2: сброс не меняет цель, шаха удерживает взятку до четвёртого игрока", () => {
+  const s = teamStart();
+  s.hands = [["6♠"], ["Т♦"], ["Т♥"], ["Т♣"]];
+  s.stock = [];
+  attack(s, ["6♠"]);
+  for (const seat of [3, 2, 1]) {
+    const v = view(s, shaha, String(seat));
+    assert.equal(v.previous.length, 3 - seat);
+    assert(v.previous.every((p) => p.card === null));
+    assert.equal(v.trick[0].card, "6♠");
+    apply(s, shaha, String(seat), {
+      type: "bundle",
+      cards: [...s.hands[seat]],
+      response: "discard",
+    });
+  }
+  assert.equal(s.phase, "round");
+  assert.deepEqual(s.points, [33, 0]);
+  assert.equal(s.last?.winner, 0);
+});
+test("2×2: полные партии ботов со всеми настройками шахи", () => {
+  for (let flags = 0; flags < 16; flags++) {
+    const r = {
+      ...shaha,
+      shaha: {
+        sweep: !!(flags & 1),
+        fill: !!(flags & 2),
+        takeover: !!(flags & 4),
+        blindDiscard: !!(flags & 8),
+      },
+    };
+    const s = teamStart(r);
+    while (s.phase !== "over") {
+      assert(s.step < 4000);
+      if (s.phase === "round") {
+        assert.equal(s.points[0] + s.points[1], 120);
+        apply(s, r, "0", { type: "next" });
+        continue;
+      }
+      const id = String(s.turn);
+      const v = view(s, r, id);
+      apply(s, r, id, decide(v, r, s.sides, knownPlays(s, id)));
+      const all = [...s.stock, ...s.played!, ...s.hands.flat()];
+      assert.equal(all.length, 36);
+      assert.equal(new Set(all).size, 36);
+    }
+    assert.equal(s.points[0] + s.points[1], 120);
+    assert.equal(s.winners.length, 1);
+    assert(Math.max(...s.score) >= 12);
   }
 });

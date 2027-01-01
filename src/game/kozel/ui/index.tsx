@@ -1,3 +1,4 @@
+import { supportsShaha } from "../definition";
 import type { GameUI } from "../../ui";
 import { presets, rules, shaha, type Rules } from "../rules";
 import Match from "./Match";
@@ -7,10 +8,11 @@ import Variants, { Summary } from "./Variants";
 export const kozelUI: GameUI = {
   Match,
   Guide,
-  defaults: (mode) => (mode === "DUEL" ? shaha : presets[0]),
+  defaults: (mode) => (supportsShaha(mode) ? shaha : presets[0]),
   changeFormat(value, from, to) {
-    if (to !== "DUEL" && value.shaha) return presets[0];
-    if (to === "DUEL" && from !== "DUEL" && value === presets[0]) return shaha;
+    if (!supportsShaha(to) && value.shaha) return presets[0];
+    if (supportsShaha(to) && !supportsShaha(from) && value === presets[0])
+      return shaha;
     return value;
   },
   Summary: ({ room }) => (

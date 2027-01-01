@@ -156,7 +156,7 @@ function BundleHand({
       notify(
         target
           ? "Этой картой не побить. Попробуйте другую."
-          : "Перетащите карту прямо на карту соперника",
+          : "Перетащите карту прямо на карту в центре стола",
       );
       return;
     }
@@ -348,6 +348,7 @@ export default function Match({
   const plays = collecting && g.last ? g.last.plays : g.trick;
   const busy = animating || !connected || state.revision < revision;
   const mine = g.turn === g.seat;
+  const teamBundles = room.gameMode === "TEAM_2V2" && !!r.shaha;
   const done = g.phase === "round" || g.phase === "over";
   const active =
     !!r.shaha && mine && !busy && !g.building && g.trick.length > 0;
@@ -436,7 +437,11 @@ export default function Match({
             )}
           {r.shaha && g.phase === "over" && (
             <b>
-              Козёл — {player(g.score.findIndex((v) => v >= r.target)).nickname}
+              {teamBundles
+                ? "Проиграла команда " +
+                  (g.score.findIndex((v) => v >= r.target) + 1)
+                : "Козёл — " +
+                  player(g.score.findIndex((v) => v >= r.target)).nickname}
             </b>
           )}
           <p>
@@ -516,6 +521,30 @@ export default function Match({
                   limit={room.settings.turnTimeLimit}
                 />
               )}
+            {teamBundles &&
+              !collecting &&
+              !g.building &&
+              g.trick.length > 0 && (
+                <div className="team-lead">
+                  <strong>
+                    {player(g.trick[0].seat).team === player(g.seat).team
+                      ? "Ваша команда ведёт"
+                      : "Ведут соперники"}{" "}
+                    · ответ {1 + g.previous.length / g.trick.length} из 3
+                  </strong>
+                  {Array.from(new Set(g.previous.map((p) => p.seat))).map(
+                    (seat) => (
+                      <span key={seat}>
+                        {player(seat).nickname} ·{" "}
+                        {g.previous
+                          .filter((p) => p.seat === seat)
+                          .map((p) => p.card ?? "🂠")
+                          .join(" ")}
+                      </span>
+                    ),
+                  )}
+                </div>
+              )}
             {!animating && g.phase === "choose" && mine ? (
               <div className="actions">
                 {suits.map((trump) => (
@@ -532,14 +561,18 @@ export default function Match({
             ) : (
               <div
                 className={
-                  "trick" + (r.shaha && plays.length ? " grouped" : "")
+                  "trick" +
+                  (r.shaha && plays.length ? " grouped" : "") +
+                  (teamBundles && collecting ? " team-collect" : "")
                 }
                 style={
                   r.shaha && plays.length
                     ? {
                         gridTemplateColumns:
                           "repeat(" +
-                          (collecting ? plays.length / 2 : plays.length) +
+                          (collecting
+                            ? plays.length / g.counts.length
+                            : plays.length) +
                           ", minmax(0, 1fr))",
                       }
                     : undefined

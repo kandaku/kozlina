@@ -1,6 +1,9 @@
 import { formats, type GameMode } from "../modes";
 import { rules, variantName } from "./rules";
 
+export const supportsShaha = (mode: GameMode) =>
+  mode === "DUEL" || mode === "TEAM_2V2";
+
 export const kozel = {
   id: "kozel",
   name: "Козёл",
@@ -12,7 +15,7 @@ export const kozel = {
   endAction: "return",
   valid(mode: GameMode, input: unknown) {
     const result = rules.safeParse(input);
-    return result.success && (!result.data.shaha || mode === "DUEL");
+    return result.success && (!result.data.shaha || supportsShaha(mode));
   },
 } as const;
 

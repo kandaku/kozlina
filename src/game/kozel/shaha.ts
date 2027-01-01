@@ -37,7 +37,7 @@ export function canPlace(
   hand: Card[],
   trump: Suit | null,
   options: NonNullable<Rules["shaha"]>,
-) {
+): boolean {
   const used = Object.values(placed);
   if (
     !lead.includes(target) ||
@@ -49,6 +49,14 @@ export function canPlace(
     return false;
   if (options.sweep && (card === wild || used.includes(wild))) return true;
   const color = suit(target);
+  // A previous defender can leave a mix of the led suit and trumps.
+  // Obligations in one suit do not extend to the other targets.
+  if (!sameSuit(lead)) {
+    const targets = lead.filter((c) => suit(c) === color);
+    const local: Defense = {};
+    for (const c of targets) if (placed[c]) local[c] = placed[c];
+    return canPlace(targets, local, target, card, hand, trump, options);
+  }
   const matching = (c: Card) => c !== wild && suit(c) === color;
   if (matching(card)) return order(card, target) < 0;
   if (card === wild) {
@@ -71,7 +79,20 @@ export function beatsInOrder(
   hand: Card[],
   trump: Suit | null,
   options: NonNullable<Rules["shaha"]>,
-) {
+): boolean {
+  if (!sameSuit(lead)) {
+    if (lead.length !== reply.length) return false;
+    if (options.sweep && reply.includes(wild)) return true;
+    return [...new Set(lead.map(suit))].every((color) =>
+      beatsInOrder(
+        lead.filter((c) => suit(c) === color),
+        reply.filter((_, i) => suit(lead[i]) === color),
+        hand,
+        trump,
+        options,
+      ),
+    );
+  }
   if (!covers(lead, reply, hand, trump, options)) return false;
   if (options.sweep && reply.includes(wild)) return true;
   return reply.every((c, i) =>
@@ -86,7 +107,11 @@ export function orderReply(
   options: NonNullable<Rules["shaha"]>,
   placed: Defense = {},
 ) {
-  if (!covers(lead, reply, hand, trump, options)) return null;
+  if (
+    lead.length !== reply.length ||
+    (sameSuit(lead) && !covers(lead, reply, hand, trump, options))
+  )
+    return null;
   const remaining = [...reply];
   function pair(cards: Card[]): Card[] | null {
     if (cards.length === lead.length)
@@ -112,6 +137,8 @@ export function covers(
   if (!lead.length || reply.length !== lead.length || lead.includes(wild))
     return false;
   if (options.sweep && reply.includes(wild)) return true;
+  if (!sameSuit(lead))
+    return orderReply(lead, reply, hand, trump, options) !== null;
   const color = suit(lead[0]);
   const matching = (c: Card) => c !== wild && suit(c) === color;
   const suited = reply.filter(matching);

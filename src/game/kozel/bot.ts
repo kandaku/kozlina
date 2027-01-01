@@ -31,12 +31,17 @@ export function decide(
     const unseen = deck(36).filter(
       (c) => !played.includes(c) && !g.hand.includes(c),
     );
+    const rival = sides.findIndex((side) => side !== sides[g.seat]);
+    const partnerAhead =
+      lead.length > 0 &&
+      sides[g.trick[0].seat] === sides[g.seat] &&
+      !Object.keys(g.defense).length;
     const samples = lead.length
       ? []
       : Array.from({ length: 48 }, () => {
           const pool = [...unseen];
           return Array.from(
-            { length: g.counts[1 - g.seat] },
+            { length: g.counts[rival] },
             () => pool.splice(Math.floor(Math.random() * pool.length), 1)[0],
           );
         });
@@ -46,6 +51,7 @@ export function decide(
     function evaluate(cards: Card[]) {
       const value = cards.reduce((sum, c) => sum + cost(c), 0);
       const expense = cards.reduce((sum, c) => sum + strength(c, g.trump), 0);
+      if (partnerAhead) return value - expense * 0.3;
       if (lead.length)
         return answer(cards)
           ? 100 + value - expense * 0.3
@@ -78,7 +84,7 @@ export function decide(
         card: remaining.sort((a, b) => cost(a) - cost(b))[0],
       };
     }
-    const defense = answer(cards);
+    const defense = partnerAhead ? null : answer(cards);
     if (!defense)
       return Object.keys(g.defense).length
         ? { type: "undoDefense" }

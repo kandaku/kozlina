@@ -748,3 +748,28 @@ body:has(.dragghost) {
     height: 109px;
   }
 }
+.team-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.team-lead strong {
+  color: var(--gold);
+  width: 100%;
+  text-align: center;
+}
+.match .trick.grouped.team-collect .face {
+  width: 44px;
+  height: 62px;
+}
+.team-collect small {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
