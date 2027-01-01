@@ -507,6 +507,8 @@ export async function change(
           }
         }
       }
+      if (r.gameId && (data.status === "WAITING" || data.status === "CLOSED"))
+        await tx.chatMessage.deleteMany({ where: { gameId: r.gameId } });
       if (!["tick", "presence", "expire", "rename"].includes(action))
         data.lastActivityAt = new Date();
       if (removed.length) Object.assign(data, await remove(tx, l, removed));

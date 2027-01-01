@@ -219,11 +219,11 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
     await expect(g.request("auth/me"), 401);
     g.socket.disconnect();
   });
-  const a = await registerPlayer("Анна"),
-    b = await registerPlayer("Борис"),
-    c = await registerPlayer("Вера"),
-    d = await registerPlayer("Глеб"),
-    other = await registerPlayer("Даша");
+  const a = await registerPlayer("Анна", "192.0.2.11"),
+    b = await registerPlayer("Борис", "192.0.2.12"),
+    c = await registerPlayer("Вера", "192.0.2.13"),
+    d = await registerPlayer("Глеб", "192.0.2.14"),
+    other = await registerPlayer("Даша", "192.0.2.15");
   const all = [a, b, c, d];
   await t.test(
     "После перезапуска закрывается комната с истекающим сроком простоя",
@@ -417,6 +417,18 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
         await expect(other.cmd(code, "join"), 409);
         await expect(a.cmd(code, "settings", options()), 409);
         await expect(b.cmd(code, "leave"), 409);
+        const chat = "chat/" + game.gameId;
+        await expect(other.request(chat), 403);
+        await expect(other.request(chat, "POST", "текст"), 403);
+        await expect(a.request(chat, "POST", "   "), 400);
+        await expect(a.request(chat, "POST", "я".repeat(501)), 400);
+        const sent = await expect<{ userId: string; text: string }>(
+          a.request(chat, "POST", "  Привет! "),
+          201,
+        );
+        assert.equal(sent.userId, a.id);
+        assert.equal(sent.text, "Привет!");
+        assert.deepEqual(await expect(b.request(chat)), [sent]);
         const finish = await expect(
           a.cmd(code, "finish-preview", { gameId: game.gameId }),
         );
@@ -425,6 +437,11 @@ test("PostgreSQL, API и Socket.IO", { timeout }, async (t) => {
           where: { id: game.gameId! },
         });
         assert.equal(record.status, "FINISHED");
+        await expect(a.request(chat), 403);
+        assert.equal(
+          await db.chatMessage.count({ where: { gameId: record.id } }),
+          0,
+        );
         await assert.rejects(
           db.game.update({ where: { id: record.id }, data: { config: {} } }),
           /Immutable game configuration/,

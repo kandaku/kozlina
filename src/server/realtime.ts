@@ -5,6 +5,7 @@ import {
   reactions,
   type PlayerEvents,
   type Events,
+  type ChatMessage,
   type Room,
 } from "../shared";
 import { session } from "./auth";
@@ -279,6 +280,8 @@ export function realtime(http: Http, origin: string) {
     end,
     recover,
     expireIdle,
+    chat: (ids: string[], message: ChatMessage) =>
+      io.to(ids.map((id) => "user:" + id)).emit("chat:message", message),
     account: (id: string) => io.to("user:" + id).emit("account:updated"),
     close: async () => {
       stopped = true;

@@ -30,6 +30,7 @@ import Settings from "./Settings";
 import Table from "./Table";
 import { Bot } from "lucide-react";
 import Avatar from "./Avatar";
+import MatchChat from "./MatchChat";
 import { CardShop } from "./PlayerCard";
 
 class Failure extends Error {
@@ -424,7 +425,7 @@ export default function Client() {
   const playing = r?.status === "PLAYING";
   const ready = r?.players.find((p) => p.id === uid)?.isReady;
   return (
-    <fieldset disabled={busy}>
+    <><fieldset disabled={busy}>
       <header>
         <div className="row">
           <button className="brand" onClick={() => go("/")}>
@@ -836,5 +837,7 @@ export default function Client() {
       {notice && <div role="alert">{notice}</div>}
       {busy && <div className="loading" />}
     </fieldset>
+{playing && r.gameId && user && <MatchChat key={r.gameId} gameId={r.gameId} players={r.players} uid={user.id} connected={connected} connection={connection}/>}
+</>
   );
 }

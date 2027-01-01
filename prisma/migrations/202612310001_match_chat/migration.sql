@@ -1,0 +1,8 @@
+CREATE TABLE "ChatMessage" (
+  "id" SERIAL PRIMARY KEY,
+  "gameId" TEXT NOT NULL REFERENCES "Game"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "userId" TEXT NOT NULL,
+  "text" VARCHAR(500) NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX "ChatMessage_gameId_id_idx" ON "ChatMessage"("gameId","id");

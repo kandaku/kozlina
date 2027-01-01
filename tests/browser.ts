@@ -129,6 +129,40 @@ async function smoke() {
         await click(a, "Я готов");
         await click(a, "Начать игру");
         await b.waitForURL("**/game/*");
+        await a.locator(".chat-side input").fill("Привет, Катя!");
+        await a.locator(".chat-side input").press("Enter");
+        await b
+          .locator(".chat-launch b")
+          .getByText("1", { exact: true })
+          .waitFor();
+        await b.reload();
+        await b.locator(".chat-launch b").waitFor();
+        await b.locator(".chat-launch").click();
+        await b.getByText("Привет, Катя!").waitFor();
+        await b.locator(".match-chat input").fill("Привет со смартфона");
+        await b.getByLabel("Отправить сообщение").click();
+        await a.getByText("Привет со смартфона").waitFor();
+        if (process.env.CAPTURE_MOBILE) {
+          await a.screenshot({ path: ".test-chat.png" });
+          await b.screenshot({ path: ".test-mobile-chat.png" });
+        }
+        await b.getByLabel("Закрыть чат").click();
+        await b.locator(".chat-launch b").waitFor({ state: "detached" });
+        assert.equal(await a.locator(".chat-line").count(), 2);
+        await a
+          .locator(".chat-side input")
+          .fill("Длинное сообщение ".repeat(26));
+        await a.locator(".chat-side input").press("Enter");
+        await b.locator(".chat-launch b").waitFor();
+        await a.locator(".chat-side input").fill("Ещё одно сообщение");
+        await a.locator(".chat-side input").press("Enter");
+        await b
+          .locator(".chat-launch b")
+          .getByText("2", { exact: true })
+          .waitFor();
+        await b.locator(".chat-launch").click();
+        await b.getByText("Ещё одно сообщение").waitFor();
+        await b.getByLabel("Закрыть чат").click();
         // Use the isolated database created above to guarantee two valid pairs.
         const { db } = await import("../src/server/db");
         try {

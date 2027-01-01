@@ -94,7 +94,15 @@ export type Listing = {
 };
 export type Current = Pick<Room, "code" | "status"> | null;
 export type ApiError = { error: { message: string; code: string } };
+export type ChatMessage = {
+  id: number;
+  gameId: string;
+  userId: string;
+  text: string;
+  createdAt: string;
+};
 export interface Events {
+  "chat:message": (message: ChatMessage) => void;
   "game:reaction": (gameId: string, userId: string, reaction: Reaction) => void;
   "lobby:updated": (
     room: Room,

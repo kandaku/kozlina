@@ -1,3 +1,4 @@
+import { history, postMessage } from "./chat";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { thumbnail } from "./avatar";
@@ -83,6 +84,22 @@ async function route(req: Request, hub: Hub, origin: string) {
   }
   if (!s) unauthorized();
   const id = s.userId;
+  if (path.startsWith("chat/")) {
+    const gameId = z.uuid().parse(path.slice(5));
+    if (method === "GET") return json(await history(gameId, id));
+    if (method === "POST") {
+      limit("chat:" + id, 40);
+      const text = z
+        .string()
+        .trim()
+        .min(1)
+        .max(500)
+        .regex(/^[^\0]+$/)
+        .parse(await body(req));
+      return json(await postMessage(hub, gameId, id, text), 201);
+    }
+    throw new Fault(405, "Метод недоступен");
+  }
   if (method === "GET" && path.startsWith("avatars/")) {
     const avatarId = z.uuid().parse(path.slice(8));
     let bytes = pictures.get(avatarId);

@@ -1,3 +1,4 @@
+import "./chat.css";
 import "./globals.css";
 import "./game.css";
 import "./players.css";

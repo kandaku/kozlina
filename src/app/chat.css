@@ -1,0 +1,214 @@
+body:has(.chat-side) main {
+  max-width: 1216px;
+  padding-left: clamp(310px, 28vw, 358px);
+}
+body:has(.chat-side) header .row {
+  max-width: 1216px;
+}
+.chat-side {
+  position: fixed;
+  left: max(20px, calc(50% - 586px));
+  top: clamp(64px, 14vh, 108px);
+  bottom: 24px;
+  width: clamp(268px, calc(28vw - 42px), 314px);
+}
+.match-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  border: 1px solid #ffffff20;
+  background: linear-gradient(160deg, #183630, #102421 65%);
+  border-radius: 20px;
+  box-shadow: 0 12px 36px #0002;
+}
+.chat-head,
+.match-chat form,
+.chat-by,
+.chat-line,
+.chat-empty {
+  display: flex;
+  gap: 10px;
+}
+.chat-head {
+  padding: 16px 18px;
+  font: bold 20px Georgia;
+  color: var(--gold);
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.chat-head button {
+  margin-left: auto;
+  padding: 5px;
+}
+.chat-body {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+}
+.chat-log {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 13px;
+  scrollbar-gutter: stable;
+  scrollbar-color: #658e7e transparent;
+  scrollbar-width: thin;
+}
+@supports selector(::-webkit-scrollbar) {
+  .chat-log {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+  .chat-log::-webkit-scrollbar {
+    width: 9px;
+  }
+  .chat-log::-webkit-scrollbar-thumb {
+    background: #658e7e;
+    border-radius: 20px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .chat-log::-webkit-scrollbar-thumb:hover {
+    background-color: var(--gold);
+  }
+  .chat-log::-webkit-scrollbar-track {
+    background: #0001;
+  }
+}
+.chat-line {
+  align-items: flex-start;
+  margin-bottom: 16px;
+  gap: 8px;
+}
+.chat-line:last-child {
+  margin-bottom: 0;
+}
+.chat-line .avatar {
+  width: 29px;
+  height: 29px;
+  flex: none;
+  font-size: 13px;
+}
+.chat-line > div {
+  min-width: 0;
+  flex: 1;
+}
+.chat-by {
+  align-items: baseline;
+  color: #e5eee8;
+  font-size: 13px;
+  justify-content: space-between;
+  margin: 3px 1px 6px;
+}
+.chat-by strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-by time {
+  font-size: 11px;
+  color: var(--muted);
+}
+.chat-text {
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 9px 12px;
+  border-radius: 3px 13px 13px;
+  background: #ffffff0d;
+  font-size: 14px;
+}
+.chat-line[data-own="true"] .chat-text {
+  background: #275648;
+}
+.chat-line[data-own="true"] strong {
+  color: var(--gold);
+}
+.chat-empty {
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  color: var(--gold);
+  text-align: center;
+}
+.chat-empty small,
+.match-chat > small {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.match-chat form {
+  flex-direction: row;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  gap: 8px;
+  align-items: center;
+}
+.match-chat form input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px;
+  font-size: 16px;
+  height: 42px;
+}
+.match-chat form button.primary {
+  padding: 0;
+  width: 42px;
+  height: 42px;
+}
+button.chat-launch,
+button.chat-down {
+  border-radius: 50px;
+  background: #24584b;
+  color: var(--gold);
+  border: 1px solid #93b4a0;
+  box-shadow: 0 4px 16px #0005;
+  padding: 12px;
+}
+button.chat-down {
+  position: absolute;
+  bottom: 8px;
+  right: 14px;
+  padding: 8px;
+}
+button.chat-launch {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 5;
+}
+.chat-launch b {
+  position: absolute;
+  right: -6px;
+  top: -6px;
+  background: var(--gold);
+  border-radius: 18px;
+  padding: 2px 6px;
+  min-width: 22px;
+  font-size: 12px;
+  color: #182b21;
+}
+body:has(.chat-launch) main {
+  padding-bottom: 86px;
+}
+body:has(.chat-dialog[open]) {
+  overflow: hidden;
+}
+dialog.chat-dialog {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  width: min(440px, 96vw);
+  height: min(640px, 86dvh);
+  max-height: 96dvh;
+  max-width: 96vw;
+  border-radius: 20px;
+}
+.chat-dialog::backdrop {
+  background: #03100fbb;
+  backdrop-filter: blur(4px);
+}
